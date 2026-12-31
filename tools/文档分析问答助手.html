@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>文档问答机器人</title>
-<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -356,6 +358,22 @@
     border-radius: 8px;
     padding: 10px 14px;
   }
+
+.local-notice { flex-shrink:0; margin:0; padding:9px clamp(14px,3vw,30px); background:var(--surface2); color:var(--text); border-bottom:1px solid var(--border); font:14px/1.55 system-ui,sans-serif; }
+@media (max-width:680px) {
+  body { min-height:100vh; min-height:100dvh; height:auto; overflow:auto; }
+  header { gap:8px; padding:10px 14px; min-height:52px; height:auto; }
+  .main { flex:0 1 auto; flex-direction:column; width:100%; overflow:visible; }
+  .doc-panel,.chat-panel,.panel { width:100%; min-width:0; flex:0 1 auto; overflow:visible; }
+  .doc-panel,.panel-left { border-right:0; border-bottom:1px solid var(--border); }
+  .doc-textarea,#inputText { min-height:11rem; }
+  .chat-messages { min-height:8rem; max-height:16rem; }
+  .output-body { min-height:8rem; }
+  .mode-bar { gap:0; padding:0 10px; flex-wrap:wrap; }
+  .mode-tab { white-space:nowrap; }
+  .style-row,.panel-footer,.doc-actions,.chat-input-area { padding-left:14px; padding-right:14px; }
+}
+
 </style>
 </head>
 <body>
@@ -369,14 +387,15 @@
   </div>
   <div class="doc-status" id="docStatus">未载入文档</div>
 </header>
+<p class="local-notice" id="aiNotice" role="status">AI 服务尚未安全配置。此页只在当前浏览器里编辑草稿，不会发送文字，也不会生成 AI 回复。关闭或刷新前请自行保留原文。</p>
 
 <div class="main">
   <!-- Left: Document panel -->
   <div class="doc-panel">
     <div class="panel-header">粘贴文档内容</div>
-    <textarea class="doc-textarea" id="docText" placeholder="将文章、合同、报告、笔记等任意文本粘贴到这里…
+    <textarea class="doc-textarea" id="docText" aria-label="文档草稿" placeholder="将文章、合同、报告、笔记等任意文本粘贴到这里…
 
-支持任意长度的文档，粘贴后点击「载入文档」开始提问。"></textarea>
+点击「载入文档」可在本页暂存，AI 问答尚未开放。"></textarea>
     <div class="doc-actions">
       <button class="btn-load" onclick="loadDoc()">载入文档</button>
       <button class="btn-clear" onclick="clearDoc()">清空</button>
@@ -389,37 +408,35 @@
     <div class="chat-messages" id="chatMessages">
       <div class="welcome" id="welcome">
         <div class="welcome-icon">📄</div>
-        <div class="welcome-text">先在左侧粘贴文档内容<br>载入后即可开始提问</div>
+        <div class="welcome-text">先粘贴文档并点击「载入文档」。<br>目前仅本地编辑，不会发给 AI。</div>
       </div>
     </div>
 
     <div class="suggestions" id="suggestions" style="display:none;">
-      <span class="suggestion-chip" onclick="askSuggestion(this)">这篇文档的主要内容是什么？</span>
-      <span class="suggestion-chip" onclick="askSuggestion(this)">总结核心要点</span>
-      <span class="suggestion-chip" onclick="askSuggestion(this)">有哪些关键数据或结论？</span>
-      <span class="suggestion-chip" onclick="askSuggestion(this)">列出文中提到的所有人名或机构</span>
+      <button type="button" class="suggestion-chip" onclick="askSuggestion(this)">这篇文档的主要内容是什么？</button>
+      <button type="button" class="suggestion-chip" onclick="askSuggestion(this)">总结核心要点</button>
+      <button type="button" class="suggestion-chip" onclick="askSuggestion(this)">有哪些关键数据或结论？</button>
+      <button type="button" class="suggestion-chip" onclick="askSuggestion(this)">列出文中提到的所有人名或机构</button>
     </div>
 
     <div class="chat-input-area">
       <div class="input-row">
-        <textarea class="chat-input" id="chatInput" placeholder="针对文档提问…" rows="1"
+        <textarea class="chat-input" id="chatInput" aria-label="问题草稿" aria-describedby="aiNotice" placeholder="先在此写下问题，尚不会发送…" rows="1"
           onkeydown="handleKey(event)" oninput="autoResize(this)"></textarea>
-        <button class="send-btn" id="sendBtn" onclick="sendMessage()" disabled>
+        <button class="send-btn" id="sendBtn" type="button" aria-label="发送问题（未配置）" title="AI 尚未配置；问题不会发送" disabled>
           <svg viewBox="0 0 24 24"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         </button>
       </div>
-      <div class="input-hint">Enter 发送 · Shift+Enter 换行</div>
+      <div class="input-hint">问题可先写成草稿，Shift+Enter 换行；当前不会发送。</div>
     </div>
   </div>
 </div>
 
 <script>
-const API_KEY = 'sk-8060ffb799eb4724ba0d7fa1c7226f7c';
-const API_URL = 'https://api.deepseek.com/v1/chat/completions';
 
 let docContent = '';
-let chatHistory = [];
-let isLoading = false;
+
+
 
 // Update char count
 document.getElementById('docText').addEventListener('input', function() {
@@ -432,9 +449,10 @@ function loadDoc() {
   if (!text) { alert('请先粘贴文档内容'); return; }
 
   docContent = text;
-  chatHistory = [];
 
-  document.getElementById('welcome').style.display = 'none';
+
+  const welcome = document.getElementById('welcome');
+  if (welcome) welcome.remove();
   document.getElementById('suggestions').style.display = 'flex';
   document.getElementById('chatMessages').innerHTML = '';
 
@@ -442,17 +460,19 @@ function loadDoc() {
   status.textContent = '已载入 · ' + text.length.toLocaleString() + ' 字';
   status.className = 'doc-status loaded';
 
-  document.getElementById('sendBtn').disabled = false;
-  document.getElementById('chatInput').placeholder = '针对文档内容提问…';
+  document.getElementById('sendBtn').disabled = true;
+  document.getElementById('chatInput').placeholder = '可继续写下问题，尚不会发送…';
 
-  addSystemMessage('文档已载入，可以开始提问了。');
+  addSystemMessage('文档已在本页载入；可写下或选择问题草稿，不会发给 AI。');
 }
 
 function clearDoc() {
   document.getElementById('docText').value = '';
+  const question = document.getElementById('chatInput');
+  question.value = ''; question.style.height = 'auto';
   document.getElementById('charCount').textContent = '0 字';
   docContent = '';
-  chatHistory = [];
+
   document.getElementById('docStatus').textContent = '未载入文档';
   document.getElementById('docStatus').className = 'doc-status';
   document.getElementById('sendBtn').disabled = true;
@@ -461,43 +481,16 @@ function clearDoc() {
   const welcome = document.createElement('div');
   welcome.className = 'welcome';
   welcome.id = 'welcome';
-  welcome.innerHTML = '<div class="welcome-icon">📄</div><div class="welcome-text">先在左侧粘贴文档内容<br>载入后即可开始提问</div>';
+  welcome.innerHTML = '<div class="welcome-icon">📄</div><div class="welcome-text">先粘贴文档并点击「载入文档」。<br>目前仅本地编辑，不会发给 AI。</div>';
   document.getElementById('chatMessages').appendChild(welcome);
 }
 
 function addSystemMessage(text) {
-  const container = document.getElementById('chatMessages');
-  const div = document.createElement('div');
-  div.className = 'message ai';
-  div.innerHTML = `<div class="msg-label">助手</div><div class="msg-bubble">${text}</div>`;
-  container.appendChild(div);
-  container.scrollTop = container.scrollHeight;
-}
-
-function addMessage(role, text) {
-  const container = document.getElementById('chatMessages');
-  const div = document.createElement('div');
-  div.className = 'message ' + (role === 'user' ? 'user' : 'ai');
-  const label = role === 'user' ? '你' : '助手';
-  div.innerHTML = `<div class="msg-label">${label}</div><div class="msg-bubble">${escapeHtml(text).replace(/\n/g, '<br>')}</div>`;
-  container.appendChild(div);
-  container.scrollTop = container.scrollHeight;
-  return div;
-}
-
-function addThinking() {
-  const container = document.getElementById('chatMessages');
-  const div = document.createElement('div');
-  div.className = 'message ai';
-  div.id = 'thinking';
-  div.innerHTML = `<div class="msg-label">助手</div><div class="msg-bubble thinking"><div class="dot"></div><div class="dot"></div><div class="dot"></div></div>`;
-  container.appendChild(div);
-  container.scrollTop = container.scrollHeight;
-  return div;
-}
-
-function escapeHtml(str) {
-  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const box = document.getElementById('chatMessages');
+  const message = document.createElement('div'); message.className = 'message ai';
+  const label = document.createElement('div'); label.className = 'msg-label'; label.textContent = '本地状态';
+  const bubble = document.createElement('div'); bubble.className = 'msg-bubble'; bubble.textContent = text;
+  message.append(label, bubble); box.appendChild(message);
 }
 
 function autoResize(el) {
@@ -513,80 +506,12 @@ function handleKey(e) {
 }
 
 function askSuggestion(el) {
-  document.getElementById('chatInput').value = el.textContent;
-  sendMessage();
-}
-
-async function sendMessage() {
-  if (isLoading || !docContent) return;
   const input = document.getElementById('chatInput');
-  const question = input.value.trim();
-  if (!question) return;
-
-  input.value = '';
-  input.style.height = 'auto';
-  isLoading = true;
-  document.getElementById('sendBtn').disabled = true;
-
-  addMessage('user', question);
-  chatHistory.push({ role: 'user', content: question });
-
-  const thinking = addThinking();
-
-  try {
-    const systemPrompt = `你是一个专业的文档问答助手。用户提供了以下文档内容，请严格基于文档内容回答用户的问题。如果问题无法从文档中找到答案，请明确说明"文档中未提及此内容"，不要编造信息。
-
-【文档内容】
-${docContent}`;
-
-    const messages = [
-      { role: 'system', content: systemPrompt },
-      ...chatHistory.slice(0, -1),
-      { role: 'user', content: question }
-    ];
-
-    const res = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + API_KEY
-      },
-      body: JSON.stringify({
-        model: 'deepseek-chat',
-        messages: messages,
-        max_tokens: 2000,
-        temperature: 0.3
-      })
-    });
-
-    const data = await res.json();
-    thinking.remove();
-
-    if (data.error) {
-      const errDiv = document.createElement('div');
-      errDiv.className = 'message ai';
-      errDiv.innerHTML = `<div class="msg-label">助手</div><div class="error-msg">请求失败：${data.error.message}</div>`;
-      document.getElementById('chatMessages').appendChild(errDiv);
-      chatHistory.pop();
-    } else {
-      const reply = data.choices[0].message.content;
-      addMessage('ai', reply);
-      chatHistory.push({ role: 'assistant', content: reply });
-    }
-  } catch (err) {
-    thinking.remove();
-    const errDiv = document.createElement('div');
-    errDiv.className = 'message ai';
-    errDiv.innerHTML = `<div class="msg-label">助手</div><div class="error-msg">网络错误，请检查网络连接后重试。</div>`;
-    document.getElementById('chatMessages').appendChild(errDiv);
-    chatHistory.pop();
-  }
-
-  document.getElementById('chatMessages').scrollTop = document.getElementById('chatMessages').scrollHeight;
-  isLoading = false;
-  document.getElementById('sendBtn').disabled = false;
-  input.focus();
+  input.value = el.textContent; input.focus(); autoResize(input);
 }
+
+// This is an offline draft-only release; never send or clear unfinished questions.
+function sendMessage() { return false; }
 </script>
 </body>
 </html>
