@@ -114,6 +114,16 @@
       "type": "html",
       "icon": "📊",
       "color": "#e0f2fe"
+    },
+    {
+      "id": "zhiyi-private-pilot",
+      "name": "智弈",
+      "url": "https://arena.yhtools.top/",
+      "desc": "AI 模拟炒股与策略竞技（私人登录）",
+      "cat": "id1773943602268629",
+      "type": "url",
+      "icon": "📈",
+      "color": "#dbeafe"
     }
   ]
 }
