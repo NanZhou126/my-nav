@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>📋 Excel 模板数据填充工具</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="../vendor/sheetjs-0.20.3/xlsx.full.min.js"></script>
 <style>
 *{margin:0;padding:0;box-sizing:border-box;}
 body{font-family:'Segoe UI',-apple-system,BlinkMacSystemFont,sans-serif;background:#faf3e0;min-height:100vh;padding:20px;}
@@ -264,13 +264,14 @@ h1{color:#ff6b9d;text-align:center;margin-bottom:30px;font-size:2.2rem;font-weig
 <!-- Step 1 -->
 <div class="card">
   <div class="section-title">📁 第一步：上传文件</div>
+  <p>下载的是新副本。标准 .xlsx 只填入映射成功且有值的格子；不清空模板的公式、签字栏、格式或其他工作表。含冲突的特殊区域会提示而不覆盖。</p>
   <div class="upload-grid">
     <div>
       <div style="font-weight:700;color:#9b5de5;margin-bottom:10px;">📋 模板文档</div>
       <div class="upload-box" id="tplZone" onclick="document.getElementById('tplInput').click()">
         <div class="upload-icon">📄</div>
         <div class="upload-label">点击或拖拽上传模板文档</div>
-        <div class="upload-sub">支持 .xlsx / .xls / .csv</div>
+        <div class="upload-sub">推荐 .xlsx；旧 .xls 先另存 .xlsx；CSV 仅导出结果</div>
         <div id="tplBadge" class="hidden"><div class="file-badge"><span id="tplFileName">-</span><button class="remove-btn" onclick="event.stopPropagation();removeTpl()">✕</button></div></div>
         <input type="file" id="tplInput" accept=".xlsx,.xls,.csv" onchange="handleTplUpload(this.files[0])">
       </div>
@@ -355,11 +356,12 @@ h1{color:#ff6b9d;text-align:center;margin-bottom:30px;font-size:2.2rem;font-weig
 let tplFile=null,dataFile=null,tplParsed=null,dataParsed=null;
 let tplHeaderRow=1,dataHeaderRow=1;
 let activeTplSheet='',activeDataSheet='';
-let columnMappings={};
-let dataColRename={};
+let columnMappings=Object.create(null);
+let dataColRename=Object.create(null);
 let fuzzyMatchedCols=new Set();
 let filledWorkbook=null;
 let tplFileBytes=null;
+let tplUploadVersion=0,dataUploadVersion=0;
 
 // Preview state
 let pvAllRows=[];
@@ -379,7 +381,7 @@ function showToast(msg,dur=3000){
   setTimeout(()=>t.remove(),dur);
 }
 function escapeHtml(s){return String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
-function escapeJs(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")}
+function escapeJs(s){return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'\\r').replace(/\n/g,'\\n').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');}
 
 // ==================== STRICT NUMBER CHECK ====================
 // FIX: Use strict regex instead of parseFloat/isNaN.
@@ -395,9 +397,16 @@ function parseFile(file){
     const reader=new FileReader();
     reader.onload=e=>{
       try{
+        if(typeof XLSX==='undefined'||XLSX.version!=='0.20.3')throw new Error('本地 Excel 组件未成功加载，请刷新后重试；未处理文件。');
         const buf=e.target.result;
         const data=new Uint8Array(buf);
-        const wb=XLSX.read(data,{type:'array',cellDates:true,cellStyles:true,cellNF:true,raw:false});
+        const opts={type:'array',cellDates:false,cellStyles:true,cellNF:true,sheetStubs:true,raw:true};
+        let source=data;
+        if(/\.csv$/i.test(file.name)){
+          let encoding='utf-8';if(data[0]===0xFF&&data[1]===0xFE)encoding='utf-16le';else if(data[0]===0xFE&&data[1]===0xFF)encoding='utf-16be';
+          try{source=new TextDecoder(encoding,{fatal:true}).decode(data);}catch(e){if(!window.confirm('CSV 不是可验证的 UTF-8/Unicode。可能是中文 GB18030，是否按此编码试读？请核对预览；取消可先另存为 UTF-8。'))throw new Error('已取消 CSV 试读，请另存为 UTF-8。');source=new TextDecoder('gb18030',{fatal:true}).decode(data);}opts.type='string';
+        }
+        const wb=XLSX.read(source,opts);
         const result={fileName:file.name,sheetNames:wb.SheetNames,sheets:{},wb,bytes:data};
         wb.SheetNames.forEach(sn=>{
           const ws=wb.Sheets[sn];
@@ -450,7 +459,7 @@ function trimEmptyRowsAndCols(rows){
   }
   if(lastDataRow===-1) return [];
   const trimmed=rows.slice(0,lastDataRow+1);
-  const maxCols=Math.max(...trimmed.map(r=>r?r.length:0));
+  const maxCols=trimmed.reduce((n,r)=>Math.max(n,r?r.length:0),0);
   if(maxCols===0) return trimmed;
   let lastDataCol=-1;
   for(let c=maxCols-1;c>=0;c--){
@@ -487,14 +496,12 @@ function getEffectiveDataColName(orig){return dataColRename[orig]??orig;}
 
 // ==================== UPLOAD ====================
 async function handleTplUpload(file){
-  if(!file)return;
+  if(!file)return;removeTpl();const version=tplUploadVersion;
   showToast('⏳ 正在解析模板文档…');
   try{
-    tplParsed=await parseFile(file);
-    tplFile=file;
-    tplFileBytes=tplParsed.bytes;
-    if(tplParsed.sheetNames.length>1) activeTplSheet=await pickSheet(file.name,tplParsed.sheetNames,'模板文档');
-    else activeTplSheet=tplParsed.sheetNames[0];
+    const parsed=await parseFile(file);if(version!==tplUploadVersion)return;
+    const selected=parsed.sheetNames.length>1?await pickSheet(file.name,parsed.sheetNames,'模板文档'):parsed.sheetNames[0];if(version!==tplUploadVersion)return;
+    tplParsed=parsed;tplFile=file;activeTplSheet=selected;tplFileBytes=parsed.bytes;
     document.getElementById('tplFileName').textContent=file.name.length>28?file.name.slice(0,25)+'…':file.name;
     document.getElementById('tplBadge').classList.remove('hidden');
     document.getElementById('tplZone').classList.add('has-file');
@@ -503,13 +510,12 @@ async function handleTplUpload(file){
   }catch(e){showToast('❌ 解析失败：'+e.message,5000);}
 }
 async function handleDataUpload(file){
-  if(!file)return;
+  if(!file)return;removeData();const version=dataUploadVersion;
   showToast('⏳ 正在解析数据文档…');
   try{
-    dataParsed=await parseFile(file);
-    dataFile=file;
-    if(dataParsed.sheetNames.length>1) activeDataSheet=await pickSheet(file.name,dataParsed.sheetNames,'数据文档');
-    else activeDataSheet=dataParsed.sheetNames[0];
+    const parsed=await parseFile(file);if(version!==dataUploadVersion)return;
+    const selected=parsed.sheetNames.length>1?await pickSheet(file.name,parsed.sheetNames,'数据文档'):parsed.sheetNames[0];if(version!==dataUploadVersion)return;
+    dataParsed=parsed;dataFile=file;activeDataSheet=selected;
     document.getElementById('dataFileName').textContent=file.name.length>28?file.name.slice(0,25)+'…':file.name;
     document.getElementById('dataBadge').classList.remove('hidden');
     document.getElementById('dataZone').classList.add('has-file');
@@ -536,6 +542,7 @@ function pickSheet(fileName,sheetNames,label){
   });
 }
 function removeTpl(){
+  tplUploadVersion++;invalidateFill();
   tplFile=null;tplParsed=null;activeTplSheet='';tplFileBytes=null;
   document.getElementById('tplBadge').classList.add('hidden');
   document.getElementById('tplZone').classList.remove('has-file');
@@ -543,6 +550,7 @@ function removeTpl(){
   ['headerSection','mappingSection','previewSection'].forEach(id=>document.getElementById(id).classList.add('hidden'));
 }
 function removeData(){
+  dataUploadVersion++;invalidateFill();
   dataFile=null;dataParsed=null;activeDataSheet='';
   document.getElementById('dataBadge').classList.add('hidden');
   document.getElementById('dataZone').classList.remove('has-file');
@@ -559,40 +567,42 @@ function removeData(){
 // ==================== INIT ====================
 function tryInitMapping(){
   if(!tplParsed||!dataParsed)return;
-  dataColRename={};columnMappings={};fuzzyMatchedCols=new Set();
+  dataColRename=Object.create(null);columnMappings=Object.create(null);fuzzyMatchedCols=new Set();
   renderHeaderSection();renderDataSheetTabs();buildAndRenderMapping();
   document.getElementById('headerSection').classList.remove('hidden');
   document.getElementById('mappingSection').classList.remove('hidden');
   document.getElementById('previewSection').classList.add('hidden');
 }
+function originRow(parsed,sheet){const ref=parsed?.wb?.Sheets?.[sheet]?.['!ref'];return ref?XLSX.utils.decode_range(ref).s.r:0;}
 function renderHeaderSection(){
   const tplRows=getActiveRows(tplParsed,activeTplSheet);
   const dataRows=getActiveRows(dataParsed,activeDataSheet);
+  const t0=originRow(tplParsed,activeTplSheet),d0=originRow(dataParsed,activeDataSheet);
   document.getElementById('headerRowPanel').innerHTML=`
-    <div class="header-row-item"><span>模板文档 表头行</span><input type="number" min="1" max="${tplRows.length||1}" value="${tplHeaderRow}" id="tplHdrInp" oninput="validateHdr('tplHdrInp',${tplRows.length||1})"></div>
-    <div class="header-row-item"><span>数据文档 表头行</span><input type="number" min="1" max="${dataRows.length||1}" value="${dataHeaderRow}" id="dataHdrInp" oninput="validateHdr('dataHdrInp',${dataRows.length||1})"></div>
+    <div class="header-row-item"><span>模板表头（Excel 行号）</span><input type="number" min="${t0+1}" max="${t0+(tplRows.length||1)}" value="${t0+tplHeaderRow}" id="tplHdrInp" oninput="validateHdr('tplHdrInp',${tplRows.length||1})"></div>
+    <div class="header-row-item"><span>数据表头（Excel 行号）</span><input type="number" min="${d0+1}" max="${d0+(dataRows.length||1)}" value="${d0+dataHeaderRow}" id="dataHdrInp" oninput="validateHdr('dataHdrInp',${dataRows.length||1})"></div>
     <button class="apply-btn" onclick="applyHeaderRows()">✨ 应用并刷新</button>`;
 }
-function validateHdr(id,max){const v=parseInt(document.getElementById(id).value);document.getElementById(id).classList.toggle('invalid',isNaN(v)||v<1||v>max);}
+function validateHdr(id){const el=document.getElementById(id),v=Number(el.value);el.classList.toggle('invalid',!Number.isInteger(v)||v<+el.min||v>+el.max);}
 function applyHeaderRows(){
-  const tv=parseInt(document.getElementById('tplHdrInp').value);
-  const dv=parseInt(document.getElementById('dataHdrInp').value);
+  const tv=Number(document.getElementById('tplHdrInp').value)-originRow(tplParsed,activeTplSheet);
+  const dv=Number(document.getElementById('dataHdrInp').value)-originRow(dataParsed,activeDataSheet);
   const tR=getActiveRows(tplParsed,activeTplSheet);
   const dR=getActiveRows(dataParsed,activeDataSheet);
-  if(isNaN(tv)||tv<1||tv>tR.length){showToast('❌ 模板文档表头行无效');return;}
-  if(isNaN(dv)||dv<1||dv>dR.length){showToast('❌ 数据文档表头行无效');return;}
+  if(!Number.isInteger(tv)||tv<1||tv>tR.length){showToast('❌ 模板文档表头行无效');return;}
+  if(!Number.isInteger(dv)||dv<1||dv>dR.length){showToast('❌ 数据文档表头行无效');return;}
   tplHeaderRow=tv;dataHeaderRow=dv;
-  dataColRename={};columnMappings={};fuzzyMatchedCols=new Set();
+  dataColRename=Object.create(null);columnMappings=Object.create(null);fuzzyMatchedCols=new Set();
   buildAndRenderMapping();showToast('✅ 表头行已更新');
 }
 function renderDataSheetTabs(){
   const wrap=document.getElementById('dataSheetTabsWrap');
   if(!dataParsed||dataParsed.sheetNames.length<=1){wrap.classList.add('hidden');return;}
   wrap.classList.remove('hidden');
-  document.getElementById('dataSheetTabs').innerHTML=dataParsed.sheetNames.map(sn=>`<div class="sheet-tab${sn===activeDataSheet?' active':''}" onclick="switchDataSheet('${escapeJs(sn)}')" title="${escapeHtml(sn)}">📋 ${escapeHtml(sn.length>14?sn.slice(0,12)+'…':sn)}</div>`).join('');
+  document.getElementById('dataSheetTabs').innerHTML=dataParsed.sheetNames.map(sn=>`<div class="sheet-tab${sn===activeDataSheet?' active':''}" onclick="switchDataSheet('${escapeHtml(escapeJs(sn))}')" title="${escapeHtml(sn)}">📋 ${escapeHtml(sn.length>14?sn.slice(0,12)+'…':sn)}</div>`).join('');
 }
 function switchDataSheet(sn){
-  activeDataSheet=sn;dataColRename={};columnMappings={};fuzzyMatchedCols=new Set();
+  activeDataSheet=sn;dataColRename=Object.create(null);columnMappings=Object.create(null);fuzzyMatchedCols=new Set();
   renderDataSheetTabs();renderHeaderSection();buildAndRenderMapping();showToast('📋 已切换到：'+sn);
 }
 
@@ -605,11 +615,12 @@ function buildAndRenderMapping(){
   renderMappingTable();
 }
 function getDupDataCols(){
-  const used={};
+  const used=Object.create(null);
   Object.values(columnMappings).forEach(v=>{if(v) used[v]=(used[v]||0)+1;});
   return new Set(Object.entries(used).filter(([,n])=>n>1).map(([k])=>k));
 }
 function renderMappingTable(){
+  invalidateFill();
   const tplRows=getActiveRows(tplParsed,activeTplSheet);
   const dataRows=getActiveRows(dataParsed,activeDataSheet);
   const tH=extractHeaders(tplRows,tplHeaderRow);
@@ -735,426 +746,534 @@ function clearAllMappings(){
 }
 
 // ==================== FILL ====================
-function doFill(){
-  if(getDupDataCols().size>0){showToast('⚠️ 存在重复映射，请先修正再填充',4000);return;}
-  const tplRows=getActiveRows(tplParsed,activeTplSheet);
-  const dataRows=getActiveRows(dataParsed,activeDataSheet);
-  const tH=extractHeaders(tplRows,tplHeaderRow);
-  const dH=extractHeaders(dataRows,dataHeaderRow);
-  if(!Object.values(columnMappings).some(Boolean)){showToast('⚠️ 没有任何列映射');return;}
-
-  const dataByCol={};
-  tH.forEach(th=>{
-    const dOrig=columnMappings[th];if(!dOrig)return;
-    const dci=dH.indexOf(dOrig);if(dci<0)return;
-    const vals=[];
-    for(let r=dataHeaderRow;r<dataRows.length;r++) vals.push((dataRows[r]||[])[dci]??'');
-    dataByCol[th]=vals;
-  });
-  const dataRowCount=Math.max(0,...Object.values(dataByCol).map(v=>v.length));
-
-  const nonBlankRowsForPreview=[];
-  for(let r=0;r<dataRowCount;r++){
-    let isBlank=true;
-    const rowVals={};
-    tH.forEach(th=>{
-      const v=dataByCol[th]?String(dataByCol[th][r]??''):'';
-      rowVals[th]=v;
-      if(v.trim()!=='') isBlank=false;
-    });
-    if(!isBlank) nonBlankRowsForPreview.push(rowVals);
-  }
-
-  const ext=(tplFile.name.match(/\.[^.]+$/)?.[0]||'.xlsx').toLowerCase();
-
-  if(ext==='.csv'){
-    _doFillCsv(tH,dataByCol,dataRowCount,nonBlankRowsForPreview);
-    return;
-  }
-
-  const reader=new FileReader();
-  reader.onload=e=>{
-    try{
-      const origBytes=new Uint8Array(e.target.result);
-      const wbMeta=XLSX.read(origBytes,{type:'array',bookSheets:true});
-      const sheetIdx=wbMeta.SheetNames.indexOf(activeTplSheet);
-      if(sheetIdx<0){showToast('❌ 无法定位模板 Sheet');return;}
-
-      const wbFull=XLSX.read(origBytes,{type:'array',cellDates:true,cellStyles:true,cellNF:true,raw:false});
-      const wsFull=wbFull.Sheets[activeTplSheet];
-      if(!wsFull){showToast('❌ 无法读取模板 Sheet');return;}
-
-      const wsRange=XLSX.utils.decode_range(wsFull['!ref']||'A1');
-      const headerSheetRow=wsRange.s.r+tplHeaderRow-1;
-      const firstDataSheetRow=headerSheetRow+1;
-
-      const colToSheetCol={};
-      for(let c=wsRange.s.c;c<=wsRange.e.c;c++){
-        const cell=wsFull[XLSX.utils.encode_cell({r:headerSheetRow,c})];
-        const v=cell?String(cell.w!==undefined?cell.w:(cell.v??'')).trim():'';
-        if(v) colToSheetCol[v]=c;
-      }
-
-      const nonBlankRows=[];
-      for(let r=0;r<dataRowCount;r++){
-        let isBlank=true;
-        const rowVals={};
-        tH.forEach(th=>{
-          const v=dataByCol[th]?String(dataByCol[th][r]??''):'';
-          rowVals[th]=v;
-          if(v.trim()!=='') isBlank=false;
-        });
-        if(!isBlank) nonBlankRows.push(rowVals);
-      }
-      const actualRowCount=nonBlankRows.length;
-
-      function colLetter(ci){
-        let s='';let n=ci+1;
-        while(n>0){s=String.fromCharCode(65+(n-1)%26)+s;n=Math.floor((n-1)/26);}
-        return s;
-      }
-      function xmlEsc(s){
-        return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
-      }
-
-      let newRowsXml='';
-      let filledCells=0;
-      nonBlankRows.forEach((rowVals,ri)=>{
-        const sheetRowNum=firstDataSheetRow+ri+1;
-        let cellsXml='';
-        const colEntries=Object.entries(colToSheetCol).sort((a,b)=>a[1]-b[1]);
-        colEntries.forEach(([th,ci])=>{
-          const val=rowVals[th]??'';
-          const strVal=String(val);
-          if(strVal.trim()==='') return;
-          const addr=colLetter(ci)+sheetRowNum;
-          const trimmed=strVal.trim();
-          const pureDigits=/^\d+$/.test(trimmed);
-          const sciNotation=/^\d+\.?\d*[eE][+\-]?\d+$/.test(trimmed);
-          // FIX: forceText for leading-zero or >15-digit pure numbers, or sci notation strings
-          const forceText=(pureDigits&&(trimmed.length>15||trimmed[0]==='0'))||sciNotation;
-          // FIX: Use strict number check — parseFloat("3244F0059000029")===3244 (truncation bug!)
-          // isStrictNumber ensures the ENTIRE string is numeric, not just a prefix.
-          const strictNum=isStrictNumber(trimmed);
-          const numVal=parseFloat(trimmed);
-          const isNum=!forceText&&strictNum&&trimmed!=='';
-          if(isNum){
-            cellsXml+=`<c r="${addr}"><v>${numVal}</v></c>`;
-          } else if(forceText){
-            cellsXml+=`<c r="${addr}" t="str" s="TEXT_STYLE_IDX"><v>${xmlEsc(strVal)}</v></c>`;
-          } else {
-            cellsXml+=`<c r="${addr}" t="inlineStr"><is><t>${xmlEsc(strVal)}</t></is></c>`;
-          }
-          filledCells++;
-        });
-        if(cellsXml) newRowsXml+=`<row r="${sheetRowNum}">${cellsXml}</row>`;
-      });
-
-      _patchXlsxZip(origBytes, sheetIdx, headerSheetRow, firstDataSheetRow, newRowsXml, actualRowCount, wsRange)
-        .then(patchedBytes=>{
-          filledWorkbook={__patchedBytes:patchedBytes,__ext:ext};
-          let totalFilled=filledCells;
-          initPreview(tH,dataByCol,dataRowCount,totalFilled,Object.values(columnMappings).filter(Boolean).length);
-          document.getElementById('previewSection').classList.remove('hidden');
-          document.getElementById('previewSection').scrollIntoView({behavior:'smooth'});
-          showToast(`✅ 填充完成！${totalFilled} 个单元格，${actualRowCount} 行有效数据`);
-        })
-        .catch(err=>{
-          console.warn('ZIP patch failed, falling back to XLSX.js write:',err);
-          _doFillXlsxFallback(origBytes,wbFull,wsFull,wsRange,headerSheetRow,firstDataSheetRow,
-            colToSheetCol,nonBlankRows,actualRowCount,tH,dataByCol,dataRowCount,filledCells);
-        });
-    }catch(err){showToast('❌ 填充失败：'+err.message,5000);console.error(err);}
+// Write the downloaded copy only, never reconstruct a worksheet from displayed text.
+function invalidateFill() {
+  filledWorkbook = null;
+  document.getElementById('previewSection').classList.add('hidden');
+}
+const templateFill = (() => {
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
+    DOC = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+    XML = 'http://www.w3.org/XML/1998/namespace';
+  const die = (m) => {
+    throw new Error(m);
   };
-  reader.readAsArrayBuffer(tplFile);
-}
-
-function _extractRowsUpTo(sheetDataXml, maxSheetRow){
-  let result='';
-  const rowRegex=/<row\b([^>]*)>([\s\S]*?)<\/row>/g;
-  let m;
-  while((m=rowRegex.exec(sheetDataXml))!==null){
-    const attrs=m[1];
-    const rMatch=attrs.match(/\br="(\d+)"/);
-    if(rMatch&&parseInt(rMatch[1])<=maxSheetRow){
-      result+=m[0];
+  const child = (n, s) => Array.from(n.children).filter((x) => x.localName === s);
+  const all = (n, s) => Array.from(n.getElementsByTagNameNS('*', s));
+  function configRange(s) {
+    if (!/^[A-Z]{1,3}[1-9]\d*(?::[A-Z]{1,3}[1-9]\d*)?$/i.test(s || '')) return null;
+    const p = XLSX.utils.decode_range(s.toUpperCase());
+    return p.s.r <= p.e.r && p.s.c <= p.e.c && p.e.r < 1048576 && p.e.c < 16384 ? p : null;
+  }
+  const addr = (r, c) => XLSX.utils.encode_cell({ r, c });
+  function resolve(from, t) {
+    if (!t || /^(?:[a-z]+:|\/\/)/i.test(t)) die('工作簿包含不支持的工作表引用。');
+    const a = t[0] === '/' ? [] : from.split('/').slice(0, -1);
+    for (const n of t.split('/')) {
+      if (!n || n === '.') continue;
+      if (n === '..') {
+        if (!a.length) die('内部工作表路径不正确。');
+        a.pop();
+      } else a.push(n);
     }
+    return a.join('/');
   }
-  return result;
-}
-
-async function _zipReadAsync(data){
-  const view=new DataView(data.buffer,data.byteOffset,data.byteLength);
-  const fileEntries=[];
-  let i=0;
-  const len=data.length;
-  while(i<len-4){
-    const sig=view.getUint32(i,true);
-    if(sig===0x04034B50){
-      const gpFlag=view.getUint16(i+6,true);
-      const compMethod=view.getUint16(i+8,true);
-      const lastModTime=view.getUint16(i+10,true);
-      const lastModDate=view.getUint16(i+12,true);
-      const crc32=view.getUint32(i+14,true);
-      let compSize=view.getUint32(i+18,true);
-      let uncompSize=view.getUint32(i+22,true);
-      const fnLen=view.getUint16(i+26,true);
-      const extraLen=view.getUint16(i+28,true);
-      const fnBytes=data.slice(i+30,i+30+fnLen);
-      const fileName=new TextDecoder('utf-8').decode(fnBytes);
-      const extraBytes=data.slice(i+30+fnLen,i+30+fnLen+extraLen);
-      const dataStart=i+30+fnLen+extraLen;
-      const compData=data.slice(dataStart,dataStart+compSize);
-      fileEntries.push({fileName,compMethod,compData,uncompSize,crc32,
-        localHeaderOffset:i,fnBytes,extraBytes,lastModTime,lastModDate,gpFlag});
-      i=dataStart+compSize;
-      if((gpFlag&0x08)&&view.getUint32(i,true)===0x08074B50) i+=16;
-    } else { i++; }
+  function relPath(x) {
+    const t = x.split('/'),
+      f = t.pop();
+    return [...t, '_rels', f + '.rels'].join('/');
   }
-
-  const files={};
-  for(const entry of fileEntries){
-    if(entry.compMethod===0){
-      files[entry.fileName]={data:entry.compData,entry};
-    } else if(entry.compMethod===8 && typeof DecompressionStream!=='undefined'){
-      try{
-        const ds=new DecompressionStream('deflate-raw');
-        const writer=ds.writable.getWriter();
-        const reader=ds.readable.getReader();
-        writer.write(entry.compData);
-        writer.close();
-        const chunks=[];
-        while(true){const{done,value}=await reader.read();if(done)break;chunks.push(value);}
-        const total=chunks.reduce((s,c)=>s+c.length,0);
-        const out=new Uint8Array(total);
-        let off=0;chunks.forEach(c=>{out.set(c,off);off+=c.length;});
-        files[entry.fileName]={data:out,entry};
-      }catch(e){files[entry.fileName]={data:entry.compData,entry};}
-    } else {
-      files[entry.fileName]={data:entry.compData,entry};
+  // ZIP container only; do not rebuild worksheets with an array-of-arrays writer.
+  function xmlPack(bytes) {
+    const zip = XLSX.CFB.read(bytes, { type: 'array' }),
+      pre = zip.FullPaths[0],
+      parts = new Map();
+    for (let i = 1; i < zip.FullPaths.length; i++) {
+      const k = zip.FullPaths[i].slice(pre.length),
+        v = zip.FileIndex[i];
+      if (v.type !== 2 || k[0] === '\x01') continue;
+      if (parts.has(k)) die('工作簿内有重名组成部分，不能安全回写。');
+      parts.set(k, v);
     }
+    if ([...parts.keys()].some((k) => k.toLowerCase().startsWith('_xmlsignatures/')))
+      die('该工作簿有数字签名；请使用经授权的未签名副本。');
+    const get = (k) => {
+      const part = parts.get(k);
+      if (!part) die('无法完整定位工作簿内容，请先用 Excel 另存为标准 .xlsx。');
+      const x = new DOMParser().parseFromString(
+        new TextDecoder('utf-8', { fatal: true }).decode(part.content),
+        'application/xml',
+      );
+      if (all(x, 'parsererror').length) die('工作簿出现不能无损读取的 XML。');
+      return x;
+    };
+    return {
+      get,
+      put(k, d) {
+        const v = new TextEncoder().encode(new XMLSerializer().serializeToString(d)),
+          p = parts.get(k);
+        p.content = v;
+        p.size = v.length;
+      },
+      finish() {
+        return XLSX.CFB.write(zip, { type: 'array', fileType: 'zip', compression: true });
+      },
+    };
   }
-  return {files,fileEntries};
-}
-
-async function _zipWriteAsync(files, fileEntries, modifiedNames){
-  const parts=[];
-  const centralDir=[];
-  let offset=0;
-
-  for(const entry of fileEntries){
-    const name=entry.fileName;
-    const isModified=modifiedNames.has(name);
-    let compData,compMethod,crc32,uncompSize;
-
-    if(isModified&&files[name]){
-      const rawData=files[name].data;
-      uncompSize=rawData.length;
-      if(typeof CompressionStream!=='undefined'){
-        try{
-          const cs=new CompressionStream('deflate-raw');
-          const writer=cs.writable.getWriter();
-          const reader=cs.readable.getReader();
-          writer.write(rawData);writer.close();
-          const chunks=[];
-          while(true){const{done,value}=await reader.read();if(done)break;chunks.push(value);}
-          const total=chunks.reduce((s,c)=>s+c.length,0);
-          compData=new Uint8Array(total);
-          let off=0;chunks.forEach(c=>{compData.set(c,off);off+=c.length;});
-          compMethod=8;
-        }catch(e){compData=rawData;compMethod=0;}
-      } else {
-        compData=rawData;compMethod=0;
+  // Use stored source types and absolute addresses; the preview can use formatted text.
+  function plan() {
+    if (!tplParsed || !dataParsed) die('请重新选择模板和数据文档。');
+    if (getDupDataCols().size) die('有数据列被重复映射，请先修正。');
+    const tr = getActiveRows(tplParsed, activeTplSheet),
+      dr = getActiveRows(dataParsed, activeDataSheet),
+      th = extractHeaders(tr, tplHeaderRow),
+      dh = extractHeaders(dr, dataHeaderRow);
+    const tw = tplParsed.wb.Sheets[activeTplSheet],
+      dw = dataParsed.wb.Sheets[activeDataSheet],
+      t = configRange(tw && tw['!ref']),
+      s = configRange(dw && dw['!ref']);
+    if (!t || !s) die('模板或数据页没有可用表头。');
+    const cols = [];
+    for (let i = 0; i < th.length; i++) {
+      const name = th[i];
+      if (
+        !name ||
+        !Object.prototype.hasOwnProperty.call(columnMappings, name) ||
+        !columnMappings[name]
+      )
+        continue;
+      const source = columnMappings[name];
+      if (
+        th.indexOf(name) !== th.lastIndexOf(name) ||
+        dh.indexOf(source) !== dh.lastIndexOf(source) ||
+        dh.indexOf(source) < 0
+      )
+        die('选中的表头存在重名或已消失，不能确定目标；请修改表头后重试。');
+      cols.push({ name, from: dh.indexOf(source), to: i + t.s.c });
+    }
+    if (!cols.length) die('没有任何列映射。');
+    const previews = Object.create(null);
+    for (const c of cols) previews[c.name] = [];
+    const uses1904 = (w) => [true, 1, '1', 'true'].includes(w.Workbook?.WBProps?.date1904);
+    const rows = [],
+      s1904 = uses1904(dataParsed.wb),
+      t1904 = uses1904(tplParsed.wb);
+    let count = 0;
+    for (let i = dataHeaderRow; i <= s.e.r - s.s.r; i++) {
+      const entries = [];
+      for (const col of cols) {
+        const key = addr(i + s.s.r, col.from + s.s.c),
+          v = dw[key];
+        let pv = dr[i]?.[col.from] ?? '';
+        if (v?.f && (v.v == null || v.t === 'z'))
+          die('来源 ' + key + ' 的公式没有缓存计算结果，请先在 Excel 中重新计算并保存。');
+        if (v && v.t === 'e') die('来源 ' + key + ' 含 Excel 错误值，请先修正。');
+        if (v && v.v != null && v.t !== 'z' && !(typeof v.v === 'string' && v.v.trim() === '')) {
+          entries.push({ col: col.to, val: v, key });
+          if (pv === '') pv = v.v;
+        }
+        previews[col.name].push(pv);
       }
-      crc32=_crc32(rawData);
-    } else {
-      compData=entry.compData;
-      compMethod=entry.compMethod;
-      crc32=entry.crc32;
-      uncompSize=entry.uncompSize;
+      if (entries.length) {
+        rows.push(entries);
+        count += entries.length;
+      }
     }
-
-    const fnBytes=entry.fnBytes;
-    const extraBytes=new Uint8Array(0);
-
-    const lh=new Uint8Array(30+fnBytes.length+extraBytes.length);
-    const lv=new DataView(lh.buffer);
-    lv.setUint32(0,0x04034B50,true);
-    lv.setUint16(4,20,true);
-    lv.setUint16(6,0,true);
-    lv.setUint16(8,compMethod,true);
-    lv.setUint16(10,entry.lastModTime,true);
-    lv.setUint16(12,entry.lastModDate,true);
-    lv.setUint32(14,crc32>>>0,true);
-    lv.setUint32(18,compData.length,true);
-    lv.setUint32(22,uncompSize,true);
-    lv.setUint16(26,fnBytes.length,true);
-    lv.setUint16(28,0,true);
-    lh.set(fnBytes,30);
-
-    parts.push(lh);
-    parts.push(compData);
-
-    const cd=new Uint8Array(46+fnBytes.length);
-    const cv=new DataView(cd.buffer);
-    cv.setUint32(0,0x02014B50,true);
-    cv.setUint16(4,20,true);
-    cv.setUint16(6,20,true);
-    cv.setUint16(8,0,true);
-    cv.setUint16(10,compMethod,true);
-    cv.setUint16(12,entry.lastModTime,true);
-    cv.setUint16(14,entry.lastModDate,true);
-    cv.setUint32(16,crc32>>>0,true);
-    cv.setUint32(20,compData.length,true);
-    cv.setUint32(24,uncompSize,true);
-    cv.setUint16(28,fnBytes.length,true);
-    cv.setUint16(30,0,true);
-    cv.setUint16(32,0,true);
-    cv.setUint16(34,0,true);
-    cv.setUint16(36,0,true);
-    cv.setUint32(38,0,true);
-    cv.setUint32(42,offset,true);
-    cd.set(fnBytes,46);
-    centralDir.push(cd);
-
-    offset+=lh.length+compData.length;
+    if (!count) die('选中来源没有可填的非空数据，未生成文件。');
+    const first = t.s.r + tplHeaderRow;
+    if (first + rows.length > 1048576 || cols.some((c) => c.to >= 16384))
+      die('映射结果超过 Excel 行列边界。');
+    return {
+      cols,
+      rows,
+      first,
+      previews,
+      th,
+      s1904,
+      t1904,
+      count,
+      sourceRows: s.e.r - s.s.r - dataHeaderRow + 1,
+    };
   }
-
-  const cdSize=centralDir.reduce((s,c)=>s+c.length,0);
-  const eocd=new Uint8Array(22);
-  const ev=new DataView(eocd.buffer);
-  ev.setUint32(0,0x06054B50,true);
-  ev.setUint16(4,0,true);ev.setUint16(6,0,true);
-  ev.setUint16(8,fileEntries.length,true);
-  ev.setUint16(10,fileEntries.length,true);
-  ev.setUint32(12,cdSize,true);
-  ev.setUint32(16,offset,true);
-  ev.setUint16(20,0,true);
-
-  const allParts=[...parts,...centralDir,eocd];
-  const total=allParts.reduce((s,p)=>s+p.length,0);
-  const out=new Uint8Array(total);
-  let pos=0;allParts.forEach(p=>{out.set(p,pos);pos+=p.length;});
-  return out;
-}
-
-const _crcTable=(()=>{const t=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let j=0;j<8;j++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[i]=c;}return t;})();
-function _crc32(data){let c=0xFFFFFFFF;for(let i=0;i<data.length;i++)c=_crcTable[(c^data[i])&0xFF]^(c>>>8);return(c^0xFFFFFFFF)>>>0;}
-
-async function _patchXlsxZip(origBytes, sheetIdx, headerSheetRow, firstDataSheetRow, newRowsXml, actualRowCount, wsRange){
-  const {files,fileEntries}=await _zipReadAsync(origBytes);
-
-  let textXfIdx=null;
-  const stylesEntry=files['xl/styles.xml'];
-  if(stylesEntry){
-    try{
-      let stylesXml=new TextDecoder('utf-8').decode(stylesEntry.data);
-      const TEXT_NUMFMT_ID=49;
-      if(!stylesXml.includes(`numFmtId="${TEXT_NUMFMT_ID}"`)){
-        if(/<numFmts/.test(stylesXml)){
-          stylesXml=stylesXml.replace('</numFmts>',`<numFmt numFmtId="${TEXT_NUMFMT_ID}" formatCode="@"/></numFmts>`);
-          stylesXml=stylesXml.replace(/(<numFmts[^>]*\scount=")(\d+)(")/,(m,a,n,b)=>`${a}${parseInt(n)+1}${b}`);
-        } else {
-          const insertAfter=stylesXml.indexOf('>',stylesXml.indexOf('<styleSheet'))+1;
-          stylesXml=stylesXml.slice(0,insertAfter)+`<numFmts count="1"><numFmt numFmtId="${TEXT_NUMFMT_ID}" formatCode="@"/></numFmts>`+stylesXml.slice(insertAfter);
+  function fill(bytes, name, p) {
+    const a = xmlPack(bytes),
+      rootR = a.get('_rels/.rels'),
+      off = all(rootR, 'Relationship').find(
+        (r) => r.getAttribute('Type') === DOC + '/officeDocument',
+      );
+    if (!off || off.getAttribute('TargetMode') === 'External')
+      die('只支持标准、未加密的 .xlsx 模板。');
+    const wbpath = resolve('', off.getAttribute('Target')),
+      wd = a.get(wbpath),
+      rels = all(a.get(relPath(wbpath)), 'Relationship');
+    const sh = all(wd, 'sheet').find((e) => e.getAttribute('name') === name);
+    if (!sh || wd.documentElement.namespaceURI !== NS) die('不能确定所选的工作表。');
+    if (sh.getAttribute('state') && !['visible'].includes(sh.getAttribute('state')))
+      die('所选模板表是隐藏表，请选可见的工作表。');
+    const sr = rels.find(
+      (r) =>
+        r.getAttribute('Id') === sh.getAttributeNS(DOC, 'id') &&
+        r.getAttribute('Type') === DOC + '/worksheet',
+    );
+    if (!sr || sr.getAttribute('TargetMode') === 'External')
+      die('所选页不是可填写的普通工作表。');
+    const path = resolve(wbpath, sr.getAttribute('Target')),
+      d = a.get(path),
+      root = d.documentElement,
+      sd = child(root, 'sheetData')[0];
+    if (root.namespaceURI !== NS || !sd) die('所选工作表结构不支持保真填充。');
+    if (all(d, 'sheetProtection').length) die('目标工作表已保护；请使用您有权编辑的副本。');
+    if (all(d, 'pivotTablePart').length)
+      die('含数据透视表的目标工作表不直接回写。请改用普通工作表。');
+    // Refuse ambiguous protected regions before changing any part of the future copy.
+    const guards = [];
+    function add(ref, label) {
+      for (const k of (ref || '').trim().split(/\s+/)) {
+        const r = configRange(k.replace(/\$/g, ''));
+        if (!r) die('无法可靠确定' + label + '区域。');
+        guards.push([r, label]);
+      }
+    }
+    for (const n of all(d, 'mergeCell')) add(n.getAttribute('ref'), '合并');
+    for (const n of all(d, 'hyperlink')) add(n.getAttribute('ref'), '超链接');
+    for (const f of all(d, 'f'))
+      if (f.getAttribute('ref')) add(f.getAttribute('ref'), '区域公式');
+    for (const v of all(d, 'dataValidation')) {
+      const ref = v.getAttribute('sqref') || all(v, 'sqref')[0]?.textContent;
+      add(ref, '数据验证');
+    }
+    if (all(d, 'tablePart').length) {
+      const tr = all(a.get(relPath(path)), 'Relationship');
+      for (const x of all(d, 'tablePart')) {
+        const r = tr.find(
+          (v) =>
+            v.getAttribute('Id') === x.getAttributeNS(DOC, 'id') &&
+            v.getAttribute('Type') === DOC + '/table',
+        );
+        if (!r || r.getAttribute('TargetMode') === 'External') die('不能确定结构化表格位置。');
+        add(
+          a.get(resolve(path, r.getAttribute('Target'))).documentElement.getAttribute('ref'),
+          '结构化表格',
+        );
+      }
+    }
+    const rows = child(sd, 'row'),
+      rowMap = new Map(),
+      cellMap = new Map(),
+      rowCells = new Map();
+    let hi = -1;
+    const bound = {
+      s: { r: p.first, c: Math.min(...p.cols.map((x) => x.to)) },
+      e: { r: p.first + p.rows.length - 1, c: Math.max(...p.cols.map((x) => x.to)) },
+    };
+    const expand = (r) => {
+      if (r)
+        for (const k of ['r', 'c']) {
+          bound.s[k] = Math.min(bound.s[k], r.s[k]);
+          bound.e[k] = Math.max(bound.e[k], r.e[k]);
+        }
+    };
+    for (const r of rows) {
+      const n = Number(r.getAttribute('r')) - 1;
+      if (!Number.isInteger(n) || n <= hi) die('原工作表行号异常，不能确定写入位置。');
+      hi = n;
+      rowMap.set(n, r);
+      let last = -1;
+      const cells = child(r, 'c');
+      for (const c of cells) {
+        const ref = c.getAttribute('r'),
+          rr = configRange(ref);
+        if (!rr || rr.s.r !== n || rr.s.c <= last) die('原工作表单元格引用异常。');
+        last = rr.s.c;
+        cellMap.set(ref, c);
+        expand(rr);
+      }
+      rowCells.set(n, cells);
+    }
+    let overlaps = 0;
+    const samples = [];
+    for (let i = 0; i < p.rows.length; i++) {
+      const r = p.first + i;
+      for (const e of p.rows[i]) {
+        const k = addr(r, e.col),
+          c = cellMap.get(k);
+        for (const [g, label] of guards)
+          if (r >= g.s.r && r <= g.e.r && e.col >= g.s.c && e.col <= g.e.c)
+            die('目标 ' + k + ' 落在' + label + '区域；请调整模板或映射，不会覆盖。');
+        if (!c) continue;
+        if (
+          child(c, 'f').length ||
+          c.hasAttribute('cm') ||
+          c.hasAttribute('vm') ||
+          child(c, 'extLst').length
+        )
+          die('目标 ' + k + ' 含公式或需保留的特殊属性，不会覆盖。');
+        if (child(c, 'v').length || child(c, 'is').length) {
+          overlaps++;
+          if (samples.length < 5) samples.push(k);
         }
       }
-      const cellXfsMatch=stylesXml.match(/<cellXfs[^>]*>([\s\S]*?)<\/cellXfs>/);
-      if(cellXfsMatch){
-        const xfTags=[...cellXfsMatch[1].matchAll(/<xf[^/]*/g)];
-        let foundIdx=xfTags.findIndex(m=>m[0].includes(`numFmtId="${TEXT_NUMFMT_ID}"`));
-        if(foundIdx>=0){
-          textXfIdx=foundIdx;
-        } else {
-          const newXf=`<xf numFmtId="${TEXT_NUMFMT_ID}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`;
-          textXfIdx=xfTags.length;
-          stylesXml=stylesXml.replace(/<\/cellXfs>/,`${newXf}</cellXfs>`);
-          stylesXml=stylesXml.replace(/(<cellXfs[^>]*\scount=")(\d+)(")/,(m,a,n,b)=>`${a}${parseInt(n)+1}${b}`);
+    }
+    if (
+      overlaps &&
+      !window.confirm(
+        '新文件将替换 ' +
+          overlaps +
+          ' 个已有普通值（' +
+          samples.join('、') +
+          ' 等）。未映射的格子和原文件不变。继续？',
+      )
+    )
+      die('已取消覆盖，未生成新结果。');
+    // Styles are cloned only for a necessary number/date format; other style properties survive.
+    const ns = (parent, tag) => parent.ownerDocument.createElementNS(NS, tag);
+    const builtin = XLSX.SSF.get_table(),
+      styleR = rels.find(
+        (r) =>
+          r.getAttribute('Type') === DOC + '/styles' &&
+          r.getAttribute('TargetMode') !== 'External',
+      );
+    let styles = null,
+      stylesPath = null,
+      xfParent,
+      formParent,
+      xfList,
+      fmtMap = new Map(),
+      custom = [],
+      styleChanged = false,
+      styleCache = new Map();
+    function initStyles() {
+      if (styles) return;
+      if (!styleR)
+        die('目标工作簿缺少样式表，无法保真写入日期/数字格式。请先用 Excel 另存为标准 .xlsx。');
+      stylesPath = resolve(wbpath, styleR.getAttribute('Target'));
+      styles = a.get(stylesPath);
+      xfParent = child(styles.documentElement, 'cellXfs')[0];
+      if (!xfParent) die('样式表缺少可复用的单元格样式。');
+      xfList = child(xfParent, 'xf');
+      formParent = child(styles.documentElement, 'numFmts')[0];
+      custom = formParent ? child(formParent, 'numFmt') : [];
+      for (const f of custom)
+        fmtMap.set(+f.getAttribute('numFmtId'), f.getAttribute('formatCode'));
+    }
+    function numberStyle(baseIdx, fmt, wantsDate) {
+      if (!fmt || fmt === 'General') return null;
+      initStyles();
+      const bx = xfList[baseIdx];
+      if (!bx) die('原目标样式无法辨认。');
+      const current = +bx.getAttribute('numFmtId') || 0,
+        curFmt = fmtMap.get(current) || builtin[current] || 'General';
+      if (curFmt === fmt || (wantsDate ? XLSX.SSF.is_date(curFmt) : current !== 0)) return null;
+      const cachekey = baseIdx + '\u0000' + fmt;
+      if (styleCache.has(cachekey)) return styleCache.get(cachekey);
+      let id = [...fmtMap].find(([, v]) => v === fmt)?.[0];
+      if (id == null)
+        id = Object.keys(builtin)
+          .map(Number)
+          .find((i) => i < 164 && builtin[i] === fmt && !fmtMap.has(i));
+      if (id == null) {
+        id = Math.max(163, ...Array.from(fmtMap.keys())) + 1;
+        if (!formParent) {
+          formParent = styles.createElementNS(NS, 'numFmts');
+          styles.documentElement.insertBefore(formParent, styles.documentElement.firstChild);
         }
+        const v = styles.createElementNS(NS, 'numFmt');
+        v.setAttribute('numFmtId', String(id));
+        v.setAttribute('formatCode', fmt);
+        formParent.appendChild(v);
+        fmtMap.set(id, fmt);
+        formParent.setAttribute('count', String(child(formParent, 'numFmt').length));
+        styleChanged = true;
       }
-      files['xl/styles.xml']={data:new TextEncoder().encode(stylesXml),entry:stylesEntry.entry};
-    }catch(e){console.warn('styles.xml patch failed:',e);textXfIdx=null;}
-  }
-  if(textXfIdx!==null){
-    newRowsXml=newRowsXml.replace(/TEXT_STYLE_IDX/g,String(textXfIdx));
-  } else {
-    newRowsXml=newRowsXml.replace(/\s*s="TEXT_STYLE_IDX"/g,'');
-  }
-
-  let sheetPath=`xl/worksheets/sheet${sheetIdx+1}.xml`;
-  const wbRelsEntry=files['xl/_rels/workbook.xml.rels'];
-  const wbEntry=files['xl/workbook.xml'];
-  if(wbRelsEntry&&wbEntry){
-    const relsXml=new TextDecoder().decode(wbRelsEntry.data);
-    const wbXml=new TextDecoder().decode(wbEntry.data);
-    const sheetMatches=[...wbXml.matchAll(/<sheet\b[^>]+r:id="([^"]+)"/g)];
-    const rId=sheetMatches[sheetIdx]?.[1];
-    if(rId){
-      const relMatch=relsXml.match(new RegExp(`Id="${rId}"[^>]*Target="([^"]+)"`));
-      if(relMatch){
-        let t=relMatch[1].replace(/^\//,'');
-        if(!t.startsWith('xl/')) t='xl/'+t;
-        sheetPath=t;
+      const v = bx.cloneNode(true);
+      v.setAttribute('numFmtId', String(id));
+      v.setAttribute('applyNumberFormat', '1');
+      let idx = xfList.findIndex((x) => x.isEqualNode(v));
+      if (idx < 0) {
+        idx = xfList.length;
+        xfList.push(v);
+        xfParent.appendChild(v);
+        xfParent.setAttribute('count', String(xfList.length));
+        styleChanged = true;
+      }
+      styleCache.set(cachekey, idx);
+      return idx;
+    }
+    const colDefaults = all(d, 'col').filter((c) => c.hasAttribute('style'));
+    function baseStyle(c, r, i) {
+      if (c.hasAttribute('s')) return Number(c.getAttribute('s'));
+      if (r.hasAttribute('s')) return Number(r.getAttribute('s'));
+      const d = colDefaults.find(
+        (v) => i + 1 >= +v.getAttribute('min') && i + 1 <= +v.getAttribute('max'),
+      );
+      return d ? Number(d.getAttribute('style')) : 0;
+    }
+    function val(c, r, i, v) {
+      for (const x of Array.from(c.children))
+        if (['v', 'f', 'is'].includes(x.localName)) c.removeChild(x);
+      c.removeAttribute('t');
+      let fmt = v.z || 'General';
+      if (v.t === 'n') {
+        let n = v.v;
+        if (typeof n !== 'number' || !Number.isFinite(n)) die('来源数值不可写入 Excel。');
+        const isDate = XLSX.SSF.is_date(fmt);
+        if (isDate && p.s1904 !== p.t1904) {
+          const chars = fmt.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, '');
+          const elapsed = /\[(?:h+|m+|s+)\]/i.test(fmt),
+            calendar =
+              !elapsed && (/[yd]/i.test(chars) || (!/[hs]/i.test(chars) && /m/i.test(chars)));
+          if (calendar) {
+            n += p.s1904 ? 1462 : -1462;
+            if (n < 0) die('日期不能在目标工作簿的日期系统内准确表示。');
+          }
+        }
+        const vEl = ns(c, 'v');
+        vEl.textContent = String(n);
+        c.appendChild(vEl);
+        const idx = numberStyle(baseStyle(c, r, i), fmt, isDate);
+        if (idx != null) c.setAttribute('s', String(idx));
+      } else if (v.t === 'd') {
+        const date = v.v instanceof Date ? v.v : new Date(v.v);
+        if (!Number.isFinite(date.getTime())) die('来源日期不能可靠读取。');
+        c.setAttribute('t', 'd');
+        const vEl = ns(c, 'v');
+        vEl.textContent = date.toISOString();
+        c.appendChild(vEl);
+        const idx = numberStyle(
+          baseStyle(c, r, i),
+          XLSX.SSF.is_date(fmt) ? fmt : 'yyyy-mm-dd hh:mm:ss',
+          true,
+        );
+        if (idx != null) c.setAttribute('s', String(idx));
+      } else if (v.t === 'b') {
+        c.setAttribute('t', 'b');
+        const vEl = ns(c, 'v');
+        vEl.textContent = v.v ? '1' : '0';
+        c.appendChild(vEl);
+      } else if (['s', 'str'].includes(v.t)) {
+        const s = String(v.v);
+        if (s.length > 32767 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s))
+          die('来源文本超出 Excel 单元格允许范围。');
+        c.setAttribute('t', 'inlineStr');
+        const is = ns(c, 'is'),
+          t = ns(c, 't');
+        t.setAttributeNS(XML, 'xml:space', 'preserve');
+        t.textContent = s;
+        is.appendChild(t);
+        c.appendChild(is);
+      } else die('遇到不能保真的来源数据类型。');
+    }
+    // Add or update the explicitly planned cells only; leave unmapped cells and rows intact.
+    let ri = 0;
+    for (let i = 0; i < p.rows.length; i++) {
+      const pos = p.first + i;
+      while (ri < rows.length && +rows[ri].getAttribute('r') - 1 < pos) ri++;
+      let r = rowMap.get(pos);
+      if (!r) {
+        r = ns(sd, 'row');
+        r.setAttribute('r', String(pos + 1));
+        sd.insertBefore(r, rows[ri] || null);
+      }
+      const cells = rowCells.get(pos) || [];
+      let ci = 0;
+      const rv = p.rows[i];
+      for (const e of rv) {
+        const k = addr(pos, e.col);
+        while (ci < cells.length && XLSX.utils.decode_cell(cells[ci].getAttribute('r')).c < e.col)
+          ci++;
+        let c = cellMap.get(k);
+        if (!c) {
+          c = ns(r, 'c');
+          c.setAttribute('r', k);
+          r.insertBefore(c, cells[ci] || child(r, 'extLst')[0] || null);
+        }
+        val(c, r, e.col, e.val);
+      }
+      if (r.hasAttribute('spans')) {
+        const m = r.getAttribute('spans').match(/^(\d+):(\d+)$/);
+        if (m)
+          r.setAttribute(
+            'spans',
+            `${Math.min(+m[1], rv[0].col + 1)}:${Math.max(+m[2], rv.at(-1).col + 1)}`,
+          );
       }
     }
+    let dim = child(root, 'dimension')[0];
+    if (dim) expand(configRange(dim.getAttribute('ref')));
+    else {
+      dim = ns(root, 'dimension');
+      const before = child(root, 'sheetPr')[0];
+      root.insertBefore(dim, before ? before.nextSibling : root.firstChild);
+    }
+    dim.setAttribute('ref', XLSX.utils.encode_range(bound));
+    a.put(path, d);
+    if (styleChanged) a.put(stylesPath, styles);
+    return a.finish();
   }
-
-  const sheetEntry=files[sheetPath];
-  if(!sheetEntry) throw new Error(`Sheet not found: ${sheetPath}`);
-
-  let sheetXml=new TextDecoder('utf-8').decode(sheetEntry.data);
-
-  sheetXml=sheetXml.replace(/(<dimension\s+ref=")([^"]+)(")/,(full,a,ref,b)=>{
-    const parts=ref.split(':');
-    const startRef=parts[0]||'A1';
-    const newEndRow=firstDataSheetRow+Math.max(actualRowCount,1);
-    const endColMatch=(parts[1]||startRef).match(/^([A-Za-z]+)/);
-    const endCol=endColMatch?endColMatch[1]:'A';
-    return `${a}${startRef}:${endCol}${newEndRow}${b}`;
-  });
-
-  const sdOpen=sheetXml.indexOf('<sheetData');
-  const sdClose=sheetXml.indexOf('</sheetData>');
-  if(sdOpen===-1||sdClose===-1) throw new Error('No <sheetData> found');
-
-  const before=sheetXml.slice(0,sdOpen);
-  const after=sheetXml.slice(sdClose+'</sheetData>'.length);
-  const origSheetData=sheetXml.slice(sdOpen,sdClose+'</sheetData>'.length);
-
-  const keepRows=_extractRowsUpTo(origSheetData,firstDataSheetRow);
-  const patched=`${before}<sheetData>${keepRows}${newRowsXml}</sheetData>${after}`;
-
-  files[sheetPath]={data:new TextEncoder().encode(patched),entry:sheetEntry.entry};
-
-  const modifiedSet=new Set([sheetPath]);
-  if(textXfIdx!==null) modifiedSet.add('xl/styles.xml');
-  return _zipWriteAsync(files,fileEntries,modifiedSet);
-}
-
-function _doFillXlsxFallback(origBytes,wb,ws,wsRange,headerSheetRow,firstDataSheetRow,colToSheetCol,nonBlankRows,actualRowCount,tH,dataByCol,dataRowCount,filledCells){
-  for(let r=firstDataSheetRow;r<=wsRange.e.r;r++)
-    for(let c=wsRange.s.c;c<=wsRange.e.c;c++){const a=XLSX.utils.encode_cell({r,c});if(ws[a])delete ws[a];}
-  if(ws['!merges']) ws['!merges']=ws['!merges'].filter(m=>m.s.r<=headerSheetRow);
-  nonBlankRows.forEach((rv,ri)=>{
-    tH.forEach(th=>{
-      const val=rv[th];const sc=colToSheetCol[th];if(sc===undefined||!val||String(val).trim()==='')return;
-      const addr=XLSX.utils.encode_cell({r:firstDataSheetRow+ri,c:sc});
-      const s=String(val);const trimS=s.trim();const n=parseFloat(trimS);
-      const pureDigits=/^\d+$/.test(trimS);
-      const sciNotation=/^\d+\.?\d*[eE][+\-]?\d+$/.test(trimS);
-      const forceText=(pureDigits&&(trimS.length>15||trimS[0]==='0'))||sciNotation;
-      // FIX: strict number check — parseFloat("3244F0059000029")===3244 causes truncation
-      const strictNum=isStrictNumber(trimS);
-      ws[addr]=(!forceText&&strictNum&&trimS!=='')?{t:'n',v:n,w:s}:{t:'s',v:s,w:s};
-    });
-  });
-  wsRange.e.r=actualRowCount>0?firstDataSheetRow+actualRowCount-1:headerSheetRow;
-  ws['!ref']=XLSX.utils.encode_range(wsRange);
-  filledWorkbook={__xlsxWb:wb,__ext:'.xlsx'};
-  initPreview(tH,dataByCol,dataRowCount,filledCells,Object.values(columnMappings).filter(Boolean).length);
-  document.getElementById('previewSection').classList.remove('hidden');
-  document.getElementById('previewSection').scrollIntoView({behavior:'smooth'});
-  showToast(`✅ 填充完成（兼容模式）！${filledCells} 个单元格，${actualRowCount} 行数据`);
+  return { plan, fill };
+})();
+function doFill() {
+  invalidateFill();
+  try {
+    const ext = tplFile?.name.split('.').pop().toLowerCase();
+    if (ext === 'xls')
+      throw new Error('旧 .xls 模板不能保真回写；请先在 Excel 中另存为 .xlsx，再重新选模板。');
+    if (!['xlsx', 'csv'].includes(ext)) throw new Error('请使用标准 .xlsx 模板。');
+    const p = templateFill.plan();
+    if (ext === 'csv') {
+      const needsTypedText = (s) =>
+        /^\s*[=+@]/.test(s) || /^\s*-(?!\d+(?:\.\d+)?\s*$)/.test(s) || /^[\t\r\n]/.test(s);
+      if (
+        p.th.some(needsTypedText) ||
+        p.rows.some((row) =>
+          row.some((e) => ['s', 'str'].includes(e.val.t) && needsTypedText(String(e.val.v))),
+        )
+      )
+        throw new Error(
+          'CSV 不能保证这段开头特殊的文本不被 Excel 当作指令。请改用 .xlsx 模板，以原样文本安全保存。',
+        );
+      if (
+        !window.confirm(
+          'CSV 只能导出独立的映射结果，不含格式、表头前说明及表尾原内容。原文件不变。继续导出纯结果？',
+        )
+      )
+        throw new Error('已取消，不导出纯结果。');
+      const vals = p.rows.map((r, i) => {
+        const a = Object.create(null);
+        for (const item of r) {
+          const h = p.cols.find((v) => v.to === item.col).name;
+          const x = item.val;
+          a[h] = x.t === 's' ? x.v : (x.w ?? x.v);
+        }
+        return a;
+      });
+      _doFillCsv(p.th, p.previews, p.sourceRows, vals);
+      return;
+    }
+    const out = templateFill.fill(tplParsed.bytes, activeTplSheet, p);
+    filledWorkbook = { __patchedBytes: out, __ext: '.xlsx' };
+    initPreview(p.th, p.previews, p.sourceRows, p.count, p.cols.length);
+    const min = p.cols[0].to,
+      max = p.cols[p.cols.length - 1].to;
+    const detail = document.createElement('p');
+    detail.textContent =
+      '实际写入：' +
+      activeTplSheet +
+      '！' +
+      XLSX.utils.encode_cell({ r: p.first, c: min }) +
+      ':' +
+      XLSX.utils.encode_cell({ r: p.first + p.rows.length - 1, c: max }) +
+      ' 范围内的 ' +
+      p.count +
+      ' 个非空映射格。其余单元格和原文件不变。';
+    document.getElementById('fillAlert').appendChild(detail);
+    document.getElementById('previewSection').classList.remove('hidden');
+    document.getElementById('previewSection').scrollIntoView({ behavior: 'smooth' });
+    showToast('✅ 填充完成，可下载副本。');
+  } catch (e) {
+    invalidateFill();
+    showToast('❌ 未写入：' + e.message, 6000);
+  }
 }
 
 function _doFillCsv(tH,dataByCol,dataRowCount,nonBlankRows){
@@ -1269,7 +1388,7 @@ function renderPreviewHead(){
   const sortRow=pvHeaders.map(h=>{
     const isSorted=pvSortCol===h;
     const icon=isSorted?(pvSortDir===1?'▲':'▼'):'⇅';
-    return `<th onclick="onSortCol('${escapeJs(h)}')" title="点击排序">${escapeHtml(h)}<span class="sort-icon">${icon}</span></th>`;
+    return `<th onclick="onSortCol('${escapeHtml(escapeJs(h))}')" title="点击排序">${escapeHtml(h)}<span class="sort-icon">${icon}</span></th>`;
   }).join('');
   document.getElementById('pvHead').innerHTML=`
     <tr><th class="frozen-col">#</th>${sortRow}</tr>
@@ -1287,15 +1406,15 @@ function buildFilterCell(col){
   let dropHtml='';
   if(pvOpenFilterDropdown===col){
     dropHtml=`<div class="filter-dropdown" onclick="event.stopPropagation()">
-      <div class="filter-dropdown-item${d.mode==='empty'?' selected':''}" onclick="setFilterMode('${escapeJs(col)}','empty')">🈳 为空</div>
-      <div class="filter-dropdown-item${d.mode==='notempty'?' selected':''}" onclick="setFilterMode('${escapeJs(col)}','notempty')">✅ 不为空</div>
-      ${(hasMode||hasText)?`<div class="filter-dropdown-item" onclick="clearSingleFilter('${escapeJs(col)}')" style="color:#dc3545">🗑️ 清除筛选</div>`:''}
+      <div class="filter-dropdown-item${d.mode==='empty'?' selected':''}" onclick="setFilterMode('${escapeHtml(escapeJs(col))}','empty')">🈳 为空</div>
+      <div class="filter-dropdown-item${d.mode==='notempty'?' selected':''}" onclick="setFilterMode('${escapeHtml(escapeJs(col))}','notempty')">✅ 不为空</div>
+      ${(hasMode||hasText)?`<div class="filter-dropdown-item" onclick="clearSingleFilter('${escapeHtml(escapeJs(col))}')" style="color:#dc3545">🗑️ 清除筛选</div>`:''}
     </div>`;
   }
   return `<div class="filter-cell" style="position:relative;">
     <input class="filter-input ${inputActive}" data-col="${safeCol}" value="${escapeHtml(d.text)}"
       placeholder="搜索…" oninput="onFilterInput(this)" ${hasMode?'disabled':''}>
-    <button class="filter-mode-btn ${modeActive}" onclick="toggleFilterDropdown(event,'${escapeJs(col)}')">${modeLabel}</button>
+    <button class="filter-mode-btn ${modeActive}" onclick="toggleFilterDropdown(event,'${escapeHtml(escapeJs(col))}')">${modeLabel}</button>
     ${dropHtml}
   </div>`;
 }
@@ -1476,8 +1595,8 @@ document.addEventListener('click',e=>{
 function resetAll(){
   tplFile=null;dataFile=null;tplParsed=null;dataParsed=null;
   activeTplSheet='';activeDataSheet='';tplHeaderRow=1;dataHeaderRow=1;
-  columnMappings={};dataColRename={};fuzzyMatchedCols=new Set();
-  filledWorkbook=null;tplFileBytes=null;
+  columnMappings=Object.create(null);dataColRename=Object.create(null);fuzzyMatchedCols=new Set();
+  tplUploadVersion++;dataUploadVersion++;filledWorkbook=null;tplFileBytes=null;
   pvAllRows=[];pvHeaders=[];pvDataByCol={};
   ['tplBadge','dataBadge'].forEach(id=>document.getElementById(id).classList.add('hidden'));
   ['tplZone','dataZone'].forEach(id=>document.getElementById(id).classList.remove('has-file'));

@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>🎨Excel 合并工具</title>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="../vendor/sheetjs-0.20.3/xlsx.full.min.js"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -1224,6 +1224,7 @@
                     <tbody id="mappingBody"></tbody>
                 </table>
             </div>
+            <div id="mappingError" role="alert" class="alert hidden" style="border-color:#b72c42;background:#fff0f2;color:#772030;overflow-wrap:anywhere;line-height:1.55;"></div>
             <div class="btn-group">
                 <button class="btn btn-primary" id="mergeBtn">🔄 合并文件</button>
                 <button class="btn btn-secondary" id="clearBtn">🗑️ 清空所有</button>
@@ -1291,10 +1292,12 @@
                 </table>
             </div>
             <div id="paginationBar"></div>
+            <p style="font-size:0.9rem;margin:10px 0;">按值合并，不复制公式或格式。Excel 数值、布尔值和文本分别保留；日期可能显示为序号。CSV 不保存单元格类型。</p>
+            <p id="csvSafetyHint" style="font-size:0.87rem;color:#594b74;margin:8px 0 12px;line-height:1.55;">CSV 为降低文本被表格软件识别为公式的风险，会给存在风险的文本前加一个单引号；原生数字（含负数）不变。需要精确保留文本字符和类型时，请下载 Excel。</p>
             <div class="btn-group" style="align-items:center;flex-wrap:wrap;gap:12px;">
                 <label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#3b2e6b;background:#fee440;padding:10px 20px;border-radius:60px;border:3px solid #3b2e6b;box-shadow:0 5px 0 #3b2e6b;cursor:pointer;user-select:none;">
                     <input type="checkbox" id="includeSourceCol" style="width:18px;height:18px;accent-color:#ff6b9d;cursor:pointer;">
-                    📂 导出时包含"数据源"列
+                    <span id="sourceExportLabel">📂 导出时包含"数据源"列</span>
                 </label>
                 <label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#3b2e6b;background:#a2e3c4;padding:10px 20px;border-radius:60px;border:3px solid #3b2e6b;box-shadow:0 5px 0 #3b2e6b;cursor:pointer;user-select:none;">
                     <input type="checkbox" id="splitBySource" style="width:18px;height:18px;accent-color:#9b5de5;cursor:pointer;">
@@ -1314,6 +1317,8 @@ let parsedData = [];
 let columnMappings = {};
 let mergedData = [];
 let previewCols = [];
+// 来源内部键随实际业务字段避让，不占用用户字段名称。
+let sourceKey = "__source__";
 let colSourceMap = {};
 let deletedCells = {};
 let cellMappings = {};
@@ -1615,24 +1620,29 @@ function showSheetPicker(fileName, sheetNames) {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.className = 'confirm-overlay';
-        const listHtml = sheetNames.map((s, i) => `
-            <label class="sheet-picker-item" onclick="this.classList.toggle('selected');this.querySelector('input').checked=!this.querySelector('input').checked">
-                <input type="checkbox" value="${escapeHtml(s)}" ${i===0?'checked':''} onclick="event.stopPropagation()">
-                📋 ${escapeHtml(s)}
-            </label>`).join('');
         overlay.innerHTML = `<div class="confirm-dialog">
             <h3 style="color:#9b5de5;">📑 选择要导入的 Sheet</h3>
-            <p style="color:#666;margin:8px 0;">文件 <strong>${escapeHtml(fileName)}</strong> 包含 ${sheetNames.length} 个 Sheet，请选择要导入的：</p>
-            <div class="sheet-picker-list">${listHtml}</div>
+            <p style="color:#666;margin:8px 0;">文件 <strong class="sheet-picker-filename"></strong> 包含 ${sheetNames.length} 个 Sheet，请选择要导入的：</p>
+            <div class="sheet-picker-list"></div>
             <div style="font-size:0.85rem;color:#aaa;margin-bottom:12px;">可多选，每个 Sheet 将作为独立文件载入</div>
             <div class="dialog-btns">
                 <button class="d-cancel" id="sheetCancel">跳过此文件</button>
                 <button class="d-confirm" id="sheetConfirm">✅ 确认导入</button>
             </div>
         </div>`;
+        overlay.querySelector('.sheet-picker-filename').textContent = fileName;
+        const list = overlay.querySelector('.sheet-picker-list');
+        sheetNames.forEach((name, i) => {
+            const item = document.createElement('label');
+            item.className = 'sheet-picker-item';
+            const check = document.createElement('input');
+            check.type = 'checkbox'; check.value = name; check.checked = i === 0;
+            item.classList.toggle('selected', check.checked);
+            check.addEventListener('change', () => item.classList.toggle('selected', check.checked));
+            item.append(check, document.createTextNode(` 📋 ${name}`));
+            list.appendChild(item);
+        });
         document.body.appendChild(overlay);
-        // 初始化第一个选中状态
-        overlay.querySelectorAll('.sheet-picker-item')[0]?.classList.add('selected');
         document.getElementById('sheetCancel').onclick = () => { overlay.remove(); resolve([]); };
         document.getElementById('sheetConfirm').onclick = () => {
             const checked = [...overlay.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value);
@@ -1644,10 +1654,6 @@ function showSheetPicker(fileName, sheetNames) {
 
 function renderFileList() {
     fileList.innerHTML = uploadedFiles.map((file, i) => {
-        const p = parsedData[i];
-        const rowCount = p ? Math.max(0, p.rawRows.length - 1) : 0;
-        const sheetInfo = p?.sheetNames?.length > 1 ? ` · 📋 ${p.selectedSheet}` : '';
-        const fileSizeMB = (file.size / 1024 / 1024).toFixed(1);
         return `<div class="file-item" id="fileItem_${i}" draggable="true"
             ondragstart="onFileDragStart(event,${i})"
             ondragover="onFileDragOver(event,${i})"
@@ -1658,13 +1664,21 @@ function renderFileList() {
                 <span class="file-drag-handle" title="拖动调整顺序">☰</span>
                 <span class="file-icon">📄</span>
                 <div>
-                    <div class="file-name" title="${escapeHtml(file.name)}">${escapeHtml(file.name.length>30?file.name.slice(0,28)+'…':file.name)}</div>
-                    <div class="file-meta">${rowCount.toLocaleString()} 行数据 · ${fileSizeMB} MB${sheetInfo}</div>
+                    <div class="file-name"></div>
+                    <div class="file-meta"></div>
                 </div>
             </div>
             <button class="file-remove" onclick="removeFile(${i})">删除</button>
         </div>`;
     }).join('');
+    fileList.querySelectorAll('.file-item').forEach((el, i) => {
+        const file = uploadedFiles[i], data = parsedData[i], name = el.querySelector('.file-name');
+        name.title = file.name;
+        name.textContent = file.name.length > 30 ? file.name.slice(0,28) + '…' : file.name;
+        const sheet = data?.sheetNames?.length > 1 ? ` · 📋 ${data.selectedSheet}` : '';
+        const rowCount = data ? Math.max(0, data.rawRows.length - 1) : 0;
+        el.querySelector('.file-meta').textContent = `${rowCount.toLocaleString()} 行数据 · ${(file.size / 1024 / 1024).toFixed(1)} MB${sheet}`;
+    });
 }
 
 // ===== 文件列表拖拽排序 =====
@@ -1743,6 +1757,7 @@ function removeFile(index) {
     fileDragSrcIdx = null;
     renderFileList();
     if (!uploadedFiles.length) {
+        mappingBody.replaceChildren(); mappingHead.replaceChildren();
         mappingSection.classList.add('hidden');
         previewSection.classList.add('hidden');
     } else {
@@ -1841,7 +1856,7 @@ function renderHeaderRowPanel() {
         const rowNum = headerRowNumbers[idx] || 1;
         const maxRows = parsedData[idx]?.rawRows.length || 0;
         const invalid = rowNum < 1 || rowNum > maxRows;
-        html += `<div class="header-row-item"><span title="${file.name}">${file.name.length>20?file.name.slice(0,18)+'…':file.name}</span>
+        html += `<div class="header-row-item"><span class="header-file-label"></span>
             <input type="number" min="1" max="${maxRows || 1}" value="${rowNum}" 
                 data-file-idx="${idx}" class="header-row-input ${invalid?'invalid':''}" 
                 onchange="onHeaderRowChange(${idx}, this.value)">
@@ -1849,6 +1864,10 @@ function renderHeaderRowPanel() {
     });
     html += `<button class="apply-header-row-btn" onclick="applyAllHeaderRows()">✨ 应用表头行并刷新</button>`;
     headerRowPanel.innerHTML = html;
+    headerRowPanel.querySelectorAll('.header-file-label').forEach((el, idx) => {
+        const name = uploadedFiles[idx].name;
+        el.title = name; el.textContent = name.length > 20 ? name.slice(0,18)+'…' : name;
+    });
 }
 
 function onHeaderRowChange(idx, val) {
@@ -1924,39 +1943,77 @@ function showDeletedCells() {
 }
 
 // ==================== 映射表 ====================
+function getMappingColumns(file, fi) {
+    const rowNum = headerRowNumbers[fi] || 1;
+    return (file.currentHeaders || []).flatMap((original, index) =>
+        columnHasData(file.rawRows, index, rowNum) ? [{ original, index }] : []);
+}
+
+function syncMappingSelection() {
+    const master = document.getElementById('selectAllCols');
+    if (!master) return;
+    const boxes = mappingBody.querySelectorAll('.col-checkbox');
+    const count = mappingBody.querySelectorAll('.col-checkbox:checked').length;
+    master.checked = boxes.length > 0 && count === boxes.length;
+    master.indeterminate = count > 0 && count < boxes.length;
+    master.disabled = boxes.length === 0;
+}
+
+mappingBody.addEventListener('change', e => {
+    const input = e.target;
+    if (input.id === 'selectAllCols') {
+        mappingBody.querySelectorAll('.col-checkbox').forEach(box => { box.checked = input.checked; });
+        syncMappingSelection();
+    } else if (input.matches('.col-checkbox')) {
+        syncMappingSelection();
+    } else if (input.matches('.column-input')) {
+        updateCellMapping(input);
+    }
+});
+mappingBody.addEventListener('focusin', e => {
+    if (e.target.matches('.column-input')) {
+        const input = e.target;
+        showSuggestions(input, Number(input.dataset.fileIndex), input.defaultValue);
+    }
+});
+mappingBody.addEventListener('click', e => {
+    const cell = e.target.closest('td.column-cell');
+    if (!cell) return;
+    const fi = Number(cell.dataset.file), row = Number(cell.dataset.row), col = Number(cell.dataset.col);
+    if (e.target.closest('.cell-delete-btn')) {
+        deleteCell(fi, row, col, cell.querySelector('.cell-name-row span').textContent);
+    } else if (cell.classList.contains('deleted-cell') && !e.target.closest('input,button')) {
+        restoreCell(fi, row, col);
+    }
+});
+
 function renderMappingTable() {
     if (!parsedData.length) return;
-    
-    const fileColumns = parsedData.map((file, fi) => {
-        const headers = file.currentHeaders || [];
-        const rowNum = headerRowNumbers[fi] || 1;
-        const columns = [];
-        headers.forEach((h, idx) => {
-            if (columnHasData(file.rawRows, idx, rowNum)) {
-                columns.push({
-                    index: idx,
-                    original: h
-                });
-            }
-        });
-        return columns;
-    });
-    
+    // 仅在同一组来源字段仍然对应这一行时保留勾选；不能只按旧行号套到新文件。
+    const prior = new Map([...mappingBody.querySelectorAll('.col-checkbox')].map(b => [b._group, b.checked]));
+    const fileColumns = parsedData.map(getMappingColumns);
+    const groups = [];
     const maxCols = Math.max(...fileColumns.map(cols => cols.length), 0);
 
     let head = '<tr><th class="checkbox-cell">✓</th><th>#</th>';
     parsedData.forEach((f, i) => {
-        const shortName = f.fileName.length>15 ? f.fileName.slice(0,12)+'…' : f.fileName;
-        head += `<th class="file-header column-cell" title="${f.fileName}" data-file-index="${i}">${shortName}</th>`;
+        head += `<th class="file-header column-cell" data-file-index="${i}"></th>`;
     });
     head += '</tr>';
     mappingHead.innerHTML = head;
+    mappingHead.querySelectorAll('.file-header').forEach((el, i) => {
+        const name = parsedData[i].fileName;
+        el.title = name; el.textContent = name.length > 15 ? name.slice(0,12)+'…' : name;
+    });
 
-    let body = `<tr class="select-all-row"><td class="checkbox-cell"><input type="checkbox" id="selectAllCols" checked onchange="toggleAllColumns(this.checked)"></td><th>全选</th>${parsedData.map(()=>'<td></td>').join('')}</tr>`;
+    let body = `<tr class="select-all-row"><td class="checkbox-cell"><input type="checkbox" id="selectAllCols" aria-label="全选映射行"></td><th>全选</th>${parsedData.map(()=>'<td></td>').join('')}</tr>`;
 
     for (let c = 0; c < maxCols; c++) {
+        const group = JSON.stringify(fileColumns.flatMap((cols, fi) => cols[c]
+            ? [JSON.stringify([parsedData[fi].fileName, headerRowNumbers[fi] || 1, cols[c].index, cols[c].original])] : []).sort());
+        groups.push(group);
         body += `<tr data-row="${c}">`;
-        body += `<td class="checkbox-cell"><input type="checkbox" class="col-checkbox" data-row="${c}" checked></td>`;
+        body += `<td class="checkbox-cell"><input type="checkbox" class="col-checkbox" data-row="${c}" aria-label="选择映射行 ${c + 1}" ${prior.get(group) !== false ? 'checked' : ''}></td>`;
         body += `<td style="font-weight:700; color:#ff6b9d; text-align:center;">${c+1}</td>`;
         
         parsedData.forEach((file, fi) => {
@@ -1983,13 +2040,13 @@ function renderMappingTable() {
                 const isDeleted = deletedCells[cellKey];
                 const cellClass = isDeleted ? 'column-cell deleted-cell' : 'column-cell';
                 
-                body += `<td class="${cellClass}" data-file="${fi}" data-row="${c}" data-col="${colInfo.index}" onclick="if(${isDeleted}) restoreCell(${fi}, ${c}, ${colInfo.index})">`;
+                body += `<td class="${cellClass}" data-file="${fi}" data-row="${c}" data-col="${colInfo.index}">`;
                 body += `<div class="cell-content">`;
                 
                 // 第一行：名称 + 删除按钮
                 body += `<div class="cell-name-row">`;
                 body += `<span>${escapeHtml(cur)}</span>`;
-                body += `<button class="cell-delete-btn" onclick="event.stopPropagation(); deleteCell(${fi}, ${c}, ${colInfo.index}, '${escapeJs(displayName)}')" title="删除此字段">✕</button>`;
+                body += `<button class="cell-delete-btn" type="button" title="删除此字段">✕</button>`;
                 body += `</div>`;
                 
                 // 第二行：原名称
@@ -2009,13 +2066,9 @@ function renderMappingTable() {
                 // 添加 data-cell-key 属性用于唯一标识
                 body += `<input type="text" class="${cls}" value="${escapeHtml(cur)}" 
                     data-file-index="${fi}" 
-                    data-original-col="${escapeJs(displayName)}" 
                     data-col-index="${colInfo.index}"
                     data-row-index="${c}"
-                    data-cell-key="${cellKey}"
-                    onchange="updateCellMapping(this)" 
-                    onfocus="showSuggestions(this,${fi},'${escapeJs(displayName)}')" 
-                    onclick="event.stopPropagation()">`;
+                    data-cell-key="${cellKey}">`;
                 body += `</div>`;
                 
                 body += `</div></td>`;
@@ -2026,30 +2079,20 @@ function renderMappingTable() {
         body += '</tr>';
     }
     mappingBody.innerHTML = body;
+    mappingBody.querySelectorAll('.col-checkbox').forEach((b, i) => { b._group = groups[i]; });
+    syncMappingSelection();
     mappingSection.classList.remove('hidden');
 }
 
-// ==================== 单元格级映射更新函数（带防抖）====================
-const _cellMappingTimers = {};
+// 输入结束时立刻写入，点击合并不会读到 400ms 之前的旧字段名。
 function updateCellMapping(input) {
-    const cellKey = input.dataset.cellKey;
-    clearTimeout(_cellMappingTimers[cellKey]);
-    _cellMappingTimers[cellKey] = setTimeout(() => {
-        const newValue = input.value.trim();
-        const fileIdx = parseInt(input.dataset.fileIndex);
-        const colIdx = parseInt(input.dataset.colIndex);
-        const trueOriginalName = parsedData[fileIdx]?.currentHeaders[colIdx];
-        if (newValue === trueOriginalName) {
-            delete cellMappings[cellKey];
-        } else {
-            cellMappings[cellKey] = newValue;
-        }
-        // 仅更新样式，不重新渲染整个表
-        const mod = newValue !== (trueOriginalName || '');
-        input.classList.toggle('modified', mod);
-        input.classList.toggle('matched', false);
-        hideSuggestions();
-    }, 400);
+    const name = input.value.trim(), key = input.dataset.cellKey;
+    const original = parsedData[Number(input.dataset.fileIndex)]?.currentHeaders[Number(input.dataset.colIndex)];
+    if (name === original) delete cellMappings[key];
+    else cellMappings[key] = name;
+    input.classList.toggle('modified', name !== (original || ''));
+    input.classList.remove('matched');
+    hideSuggestions();
 }
 
 // ==================== 建议相关函数（智能列名匹配）====================
@@ -2176,15 +2219,6 @@ function showSuggestions(input, fileIdx, currentName) {
             e.preventDefault();
             input.value = name;
             updateCellMapping(input);
-            clearTimeout(_cellMappingTimers[input.dataset.cellKey]);
-            const cellKey = input.dataset.cellKey;
-            const fileI = parseInt(input.dataset.fileIndex);
-            const colI = parseInt(input.dataset.colIndex);
-            const orig = parsedData[fileI]?.currentHeaders[colI];
-            if (name === orig) delete cellMappings[cellKey];
-            else cellMappings[cellKey] = name;
-            input.classList.toggle('modified', name !== (orig || ''));
-            hideSuggestions();
         };
         box.appendChild(item);
     });
@@ -2232,89 +2266,126 @@ function resetAllNames() {
 }
 
 // ==================== 合并 ====================
+function isMergeBlank(value) {
+    return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+}
+
+function showMappingConflict(file, row, target, first, second) {
+    const hint = document.getElementById('mappingError');
+    const sheet = file.selectedSheet ? `（工作表：${file.selectedSheet}）` : '';
+    hint.textContent = `合并已停止：${file.fileName}${sheet}，第 ${row + 1} 读取行（含表头），目标字段“${target}”存在不同非空值。原字段“${first.original || '无表头'}”（原列 ${first.index + 1}）、“${second.original || '无表头'}”（原列 ${second.index + 1}）不能安全合为一列。请在映射表中将二者分别改名，使用不同列名，或明确排除不需要的字段后重新合并。原文件未修改；上次预览已隐藏以免误导出。`;
+    hint.classList.remove('hidden');
+    previewSection.classList.add('hidden');
+    downloadBtn.disabled = true;
+    downloadCsvBtn.disabled = true;
+    hint.scrollIntoView({ block: 'nearest' });
+}
+
+function clearMappingConflict() {
+    const hint = document.getElementById('mappingError');
+    hint.textContent = '';
+    hint.classList.add('hidden');
+    downloadBtn.disabled = false;
+    downloadCsvBtn.disabled = false;
+}
+
+// 与当前及历史业务列都不碰撞，原名 __source__ 仍可作为正常业务字段。
+function chooseSourceKey(columns) {
+    const used = new Set(columns);
+    let name = '__source__', index = 2;
+    while (used.has(name)) name = '__source__#' + index++;
+    return name;
+}
+
+// 只有预览改名恰好要用内部键时才移走元数据。
+// 撤销/重做的历史记录和来源筛选同时迁移，防止重新产生同名覆盖。
+function relocateSourceKey(newColumn) {
+    if (newColumn !== sourceKey) return;
+    const history = [...undoStack, ...redoStack];
+    const next = chooseSourceKey([newColumn, ...previewCols, ...history.flatMap(snap => snap.previewCols)]);
+    const old = sourceKey;
+    const groups = [mergedData, ...history.map(snap => snap.mergedData)];
+    groups.forEach(rows => rows.forEach(row => {
+        row[next] = row[old];
+        delete row[old];
+    }));
+    if (activeFilters[old]) {
+        activeFilters[next] = activeFilters[old];
+        delete activeFilters[old];
+    }
+    if (regexFilter?.column === old) regexFilter.column = next;
+    if (sortCol === old) sortCol = next;
+    if (openFilterDropdown === old) openFilterDropdown = next;
+    sourceKey = next;
+}
+
+function sourceExportName() {
+    const used = new Set(previewCols);
+    if (!used.has('数据源')) return '数据源';
+    const base = '数据源（文件来源）';
+    let name = base, index = 2;
+    while (used.has(name)) name = base + index++;
+    return name;
+}
+
 function mergeFiles() {
     const checkedRows = new Set([...document.querySelectorAll('.col-checkbox:checked')].map(cb => parseInt(cb.dataset.row)));
     const finalColsSet = new Set();
     
-    parsedData.forEach((file, fi) => {
-        const headers = file.currentHeaders || [];
-        const rowNum = headerRowNumbers[fi] || 1;
-        let dataColIndex = 0;
-        
-        headers.forEach((orig, idx) => {
-            const cellKey = `${fi}_${dataColIndex}_${idx}`;
-            if (deletedCells[cellKey]) {
-                dataColIndex++;
-                return;
-            }
-            
-            if (columnHasData(file.rawRows, idx, rowNum)) {
-                if (checkedRows.has(dataColIndex)) {
-                    // 优先使用单元格级映射
-                    let target;
-                    if (cellMappings[cellKey]) {
-                        target = cellMappings[cellKey];
-                    } else if (orig && orig.trim() !== '') {
-                        target = columnMappings[fi]?.[orig] || orig;
-                    } else {
-                        const autoName = columnMappings[fi]?.[`__empty_${idx}`] || `${getFileShortName(file.fileName)}-列${idx+1}`;
-                        target = columnMappings[fi]?.[autoName] || autoName;
-                    }
-                    finalColsSet.add(target);
-                }
-                dataColIndex++;
-            }
-        });
-    });
-    
-    if (finalColsSet.size === 0) { alert('请至少选择一列'); return; }
-    previewCols = [...finalColsSet];
+    const selected = parsedData.map((file, fi) => getMappingColumns(file, fi).flatMap(({ original, index }, rowIdx) => {
+        const key = `${fi}_${rowIdx}_${index}`;
+        if (!checkedRows.has(rowIdx) || deletedCells[key]) return [];
+        const target = getDisplayColumnName(fi, original, index, rowIdx);
+        finalColsSet.add(target);
+        return [{ index, target, original }];
+    }));
 
-    mergedData = [];
-    parsedData.forEach((file, fi) => {
+    if (finalColsSet.size === 0) { alert('请至少选择一列'); return; }
+    const nextCols = [...finalColsSet];
+    const nextSourceKey = chooseSourceKey(nextCols);
+    const nextData = [];
+    // 确认所有行无冲突后才提交合并结果，避免半张表或旧预览被误导出。
+    for (let fi = 0; fi < parsedData.length; fi++) {
+        const file = parsedData[fi], fields = selected[fi];
         const headerRowNum = headerRowNumbers[fi] || 1;
-        const headers = file.currentHeaders || [];
+        const textOnly = /\.csv$/i.test(file.fileName);
+        const duplicates = new Set(fields.map(f => f.target)).size < fields.length;
         
         for (let r = headerRowNum; r < file.rawRows.length; r++) {
             const rowArr = file.rawRows[r] || [];
-            // 跳过空行
-            const isEmptyRow = rowArr.every(cell => cell === undefined || cell === null || String(cell).trim() === "");
-            if (isEmptyRow) continue;
+            if (rowArr.every(isMergeBlank)) continue;
             
-            const newRow = { __source__: file.fileName };
-            previewCols.forEach(col => newRow[col] = '');
+            const newRow = { [nextSourceKey]: file.fileName };
+            nextCols.forEach(col => newRow[col] = '');
+            const assigned = duplicates ? new Map() : null;
             
-            headers.forEach((orig, colIdx) => {
-                const cellKey = `${fi}_${colIdx}_${colIdx}`;
-                if (deletedCells[cellKey]) return;
-                
-                // 确定目标列名
-                let target;
-                if (cellMappings[cellKey]) {
-                    target = cellMappings[cellKey];
-                } else if (orig && orig.trim() !== '') {
-                    target = columnMappings[fi]?.[orig] || orig;
-                } else {
-                    const autoName = columnMappings[fi]?.[`__empty_${colIdx}`];
-                    if (autoName) {
-                        target = columnMappings[fi]?.[autoName] || autoName;
-                    } else {
+            for (const field of fields) {
+                const { index, target } = field;
+                const cell = rowArr[index] ?? '';
+                const value = textOnly ? String(cell) : cell;
+                const previous = assigned?.get(target);
+                if (previous) {
+                    const prior = newRow[target];
+                    if (!isMergeBlank(prior) && !isMergeBlank(value) && prior !== value) {
+                        showMappingConflict(file, r, target, previous, field);
                         return;
                     }
+                    // 不同源表分别产生独立数据行；同一行重复目标只允许相同原生值或空值互补。
+                    if (!isMergeBlank(prior) || isMergeBlank(value)) continue;
                 }
-                
-                if (previewCols.includes(target)) {
-                    newRow[target] = rowArr[colIdx] !== undefined ? String(rowArr[colIdx]) : '';
-                }
-            });
-            // 过滤合并后所有目标列均为空的行
-            const hasData = previewCols.some(col => newRow[col] !== undefined && String(newRow[col]).trim() !== "");
-            if (!hasData) continue;
-            mergedData.push(newRow);
+                newRow[target] = value;
+                assigned?.set(target, field);
+            }
+            if (nextCols.some(col => !isMergeBlank(newRow[col]))) nextData.push(newRow);
         }
-    });
+    }
 
-    buildColSourceMap(previewCols);
+    previewCols = nextCols;
+    sourceKey = nextSourceKey;
+    mergedData = nextData;
+    clearMappingConflict();
+    colSourceMap = Object.fromEntries(previewCols.map(c => [c, new Set()]));
+    selected.forEach((columns, fi) => columns.forEach(({ target }) => colSourceMap[target].add(parsedData[fi].fileName)));
     activeFilters = {};
     regexFilter = null;
     sortCol = null; sortDir = 'asc';
@@ -2330,37 +2401,10 @@ function mergeFiles() {
     updateUndoRedoUI();
 }
 
-function buildColSourceMap(cols) {
-    colSourceMap = {};
-    cols.forEach(c => colSourceMap[c] = new Set());
-    parsedData.forEach((file, fi) => {
-        const headers = file.currentHeaders || [];
-        headers.forEach((orig, idx) => {
-            const cellKey = `${fi}_${idx}_${idx}`;
-            if (deletedCells[cellKey]) return;
-            
-            let target;
-            if (cellMappings[cellKey]) {
-                target = cellMappings[cellKey];
-            } else if (orig && orig.trim() !== '') {
-                target = columnMappings[fi]?.[orig] || orig;
-            } else {
-                const autoName = columnMappings[fi]?.[`__empty_${idx}`];
-                if (autoName) {
-                    target = columnMappings[fi]?.[autoName] || autoName;
-                } else {
-                    return;
-                }
-            }
-            if (colSourceMap[target]) colSourceMap[target].add(file.fileName);
-        });
-    });
-}
-
 // ==================== 正则校验 ====================
 function updateRegexColumnSelect() {
     regexColumnSelect.innerHTML =
-        `<option value="__source__">📂 来源</option>` +
+        `<option value="${escapeHtml(sourceKey)}">📂 来源</option>` +
         previewCols.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');
 }
 
@@ -2388,7 +2432,7 @@ function renderStats() {
     if (!el) return;
     const filtered = getFilteredData();
     const isFiltered = filtered.length !== mergedData.length;
-    const fileCount = new Set(mergedData.map(r => r.__source__)).size;
+    const fileCount = new Set(mergedData.map(r => r[sourceKey])).size;
 
     let html = `
         <div class="stat-item stat-total">
@@ -2477,12 +2521,12 @@ function renderPreviewHeader() {
         headerRow += '</th>';
     });
     // 来源列也加排序
-    const srcSortActive = sortCol === '__source__';
-    headerRow += `<th><div class="sort-click-row" data-col="__source__" onclick="toggleRowSort(this)" style="cursor:pointer;font-size:0.85rem;color:#3b2e6b;font-weight:700;padding:2px 6px;border-radius:20px;background:${srcSortActive?'#f0e6ff':'transparent'};">来源${srcSortActive?(sortDir==='asc'?' ▲':' ▼'):' ⇅'}</div></th></tr>`;
+    const srcSortActive = sortCol === sourceKey;
+    headerRow += `<th><div class="sort-click-row" data-col="${escapeHtml(sourceKey)}" onclick="toggleRowSort(this)" style="cursor:pointer;font-size:0.85rem;color:#3b2e6b;font-weight:700;padding:2px 6px;border-radius:20px;background:${srcSortActive?'#f0e6ff':'transparent'};">来源${srcSortActive?(sortDir==='asc'?' ▲':' ▼'):' ⇅'}</div></th></tr>`;
 
     let filterRow = '<tr class="filter-row"><th class="frozen-col" style="font-size:0.7rem;color:#3b2e6b">🔍</th>';
     previewCols.forEach(c => { filterRow += `<th>${buildFilterCellHtml(c)}</th>`; });
-    filterRow += `<th>${buildFilterCellHtml('__source__')}</th></tr>`;
+    filterRow += `<th>${buildFilterCellHtml(sourceKey)}</th></tr>`;
 
     document.getElementById('previewHead').innerHTML = headerRow + filterRow;
     adjustFilterRowTop();
@@ -2546,7 +2590,7 @@ function renderFilterRow() {
     const filterThs = document.querySelectorAll('#previewHead tr.filter-row th');
     if (!filterThs.length) return;
     previewCols.forEach((c, i) => { filterThs[i + 1].innerHTML = buildFilterCellHtml(c); });
-    filterThs[filterThs.length - 1].innerHTML = buildFilterCellHtml('__source__');
+    filterThs[filterThs.length - 1].innerHTML = buildFilterCellHtml(sourceKey);
 }
 
 function renderPreviewBody() {
@@ -2588,7 +2632,7 @@ function renderPreviewBody() {
     let tbody = pageRows.map((r, i) =>
         `<tr><td class="frozen-col">${start + i + 1}</td>${
             previewCols.map(c => renderCell(r[c], c)).join('')
-        }${renderCell(r.__source__, '__source__')}</tr>`
+        }${renderCell(r[sourceKey], sourceKey)}</tr>`
     ).join('');
 
     if (!pageRows.length && filtered.length === 0) {
@@ -2627,8 +2671,8 @@ function getFilteredData() {
     // 行排序
     if (sortCol) {
         filtered = [...filtered].sort((a, b) => {
-            const va = sortCol === '__source__' ? (a.__source__ ?? '') : (a[sortCol] ?? '');
-            const vb = sortCol === '__source__' ? (b.__source__ ?? '') : (b[sortCol] ?? '');
+            const va = a[sortCol] ?? '';
+            const vb = b[sortCol] ?? '';
             // 尝试数值排序
             const na = parseFloat(va), nb = parseFloat(vb);
             let cmp;
@@ -2840,16 +2884,15 @@ function toggleRowSort(el) {
 
 function checkCellConflicts(oldCol, newCol) {
     const conflicts = [];
+    const display = value => String(value) + '（' + (typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔值' : '文本') + '）';
     mergedData.forEach((row, index) => {
-        const oldVal = row[oldCol] !== undefined ? String(row[oldCol]).trim() : '';
-        const newVal = row[newCol] !== undefined ? String(row[newCol]).trim() : '';
-        
-        if (newVal !== '' && oldVal !== '' && oldVal !== newVal) {
+        const oldVal = row[oldCol], newVal = row[newCol];
+        if (!isMergeBlank(oldVal) && !isMergeBlank(newVal) && oldVal !== newVal) {
             conflicts.push({
                 rowIndex: index + 1,
-                sourceFile: row.__source__,
-                oldValue: oldVal,
-                targetValue: newVal
+                sourceFile: row[sourceKey],
+                oldValue: display(oldVal),
+                targetValue: display(newVal)
             });
         }
     });
@@ -2865,7 +2908,7 @@ function showConflictDialog(oldCol, newCol, conflictCount, conflictHtml) {
             将列 <strong>"${escapeHtml(oldCol)}"</strong> 合并到 <strong>"${escapeHtml(newCol)}"</strong> 时，以下单元格已有值且不相同：
         </div>
         ${conflictHtml}
-        <p style="color:#888;margin-top:10px;">根据规则，只有当目标单元格为空时才允许合并。请修改列名或处理冲突后重试。</p>
+        <p style="color:#888;margin-top:10px;">仅当两个非空值及类型一致，或其中一列为空时允许安全合并。请修改列名或处理冲突后重试。</p>
         <div class="dialog-btns">
             <button class="d-cancel" id="dialogCancel">关闭</button>
         </div>
@@ -2884,16 +2927,13 @@ function showRenameDialog(oldCol, newCol, willMerge) {
 }
 
 function applyHeaderRename(oldCol, newCol, willMerge) {
+    relocateSourceKey(newCol);
     editingHeader = null;
     saveSnapshot(willMerge ? `合并列 "${oldCol}" → "${newCol}"` : `重命名列 "${oldCol}" → "${newCol}"`);
     if (willMerge) {
         mergedData.forEach(row => {
-            const oldVal = row[oldCol] !== undefined ? String(row[oldCol]).trim() : '';
-            const newVal = row[newCol] !== undefined ? String(row[newCol]).trim() : '';
-            
-            if (newVal === '' && oldVal !== '') {
-                row[newCol] = oldVal;
-            }
+            const oldVal = row[oldCol], newVal = row[newCol];
+            if (isMergeBlank(newVal) && !isMergeBlank(oldVal)) row[newCol] = oldVal;
             delete row[oldCol];
         });
         
@@ -2913,7 +2953,10 @@ function applyHeaderRename(oldCol, newCol, willMerge) {
     
     // 注意：这里不修改 cellMappings，因为单元格级映射是独立的
     
-    buildColSourceMap(previewCols);
+    // 预览列的来源随合并/改名迁移；只包括实际选中参与导出的来源。
+    const oldSources = colSourceMap[oldCol] || [];
+    colSourceMap[newCol] = new Set([...(willMerge ? colSourceMap[newCol] || [] : []), ...oldSources]);
+    delete colSourceMap[oldCol];
     openSourcePopover = null; currentPage = 1;
     updateRegexColumnSelect();
     renderPreview();
@@ -2931,7 +2974,7 @@ function applyDeleteColumn(col) {
     previewCols = previewCols.filter(c => c !== col);
     mergedData.forEach(row => { delete row[col]; });
     delete activeFilters[col];
-    buildColSourceMap(previewCols);
+    delete colSourceMap[col];
     openSourcePopover = null; editingHeader = null; currentPage = 1;
     updateRegexColumnSelect();
     renderPreview();
@@ -2947,7 +2990,7 @@ function saveSnapshot(desc) {
     undoStack.push({
         desc,
         mergedData: JSON.parse(JSON.stringify(mergedData)),
-        previewCols: [...previewCols]
+        previewCols: [...previewCols], colSourceMap: { ...colSourceMap }
     });
     if (undoStack.length > MAX_UNDO) undoStack.shift();
     redoStack = [];
@@ -2970,11 +3013,11 @@ function updateUndoRedoUI() {
 
 function undoAction() {
     if (!undoStack.length) return;
-    redoStack.push({ desc: '重做', mergedData: JSON.parse(JSON.stringify(mergedData)), previewCols: [...previewCols] });
+    redoStack.push({ desc: '重做', mergedData: JSON.parse(JSON.stringify(mergedData)), previewCols: [...previewCols], colSourceMap: { ...colSourceMap } });
     const snap = undoStack.pop();
     mergedData = snap.mergedData;
     previewCols = snap.previewCols;
-    buildColSourceMap(previewCols);
+    colSourceMap = { ...snap.colSourceMap };
     currentPage = 1;
     updateRegexColumnSelect();
     updateDedupColSelect();
@@ -2987,11 +3030,11 @@ function undoAction() {
 
 function redoAction() {
     if (!redoStack.length) return;
-    undoStack.push({ desc: '撤销', mergedData: JSON.parse(JSON.stringify(mergedData)), previewCols: [...previewCols] });
+    undoStack.push({ desc: '撤销', mergedData: JSON.parse(JSON.stringify(mergedData)), previewCols: [...previewCols], colSourceMap: { ...colSourceMap } });
     const snap = redoStack.pop();
     mergedData = snap.mergedData;
     previewCols = snap.previewCols;
-    buildColSourceMap(previewCols);
+    colSourceMap = { ...snap.colSourceMap };
     currentPage = 1;
     updateRegexColumnSelect();
     updateDedupColSelect();
@@ -3243,6 +3286,9 @@ function buildColStatsHtml(col) {
 
 // ==================== 导出行数提示 ====================
 function updateExportHint() {
+    const label = document.getElementById('sourceExportLabel');
+    const exportName = sourceExportName();
+    if (label) label.textContent = '📂 导出时包含"' + exportName + '"列' + (exportName !== '数据源' ? '（避免覆盖同名业务列）' : '');
     const hint = document.getElementById('exportHint');
     if (!hint) return;
     const filtered = getFilteredData();
@@ -3262,6 +3308,7 @@ function updateExportHint() {
 
 // ==================== 下载 ====================
 function downloadFile(fmt) {
+    if (downloadBtn.disabled || previewSection.classList.contains('hidden')) return;
     const includeSource = document.getElementById('includeSourceCol')?.checked ?? false;
     const splitBySource = document.getElementById('splitBySource')?.checked ?? false;
     const filteredData = getFilteredData();
@@ -3269,7 +3316,8 @@ function downloadFile(fmt) {
     if (filteredData.length === 0) { showToast('⚠️ 当前无数据可导出'); return; }
 
     const exportCols = [...previewCols];
-    if (includeSource) exportCols.push('数据源');
+    const exportSource = sourceExportName();
+    if (includeSource) exportCols.push(exportSource);
 
     const wb = XLSX.utils.book_new();
 
@@ -3277,7 +3325,7 @@ function downloadFile(fmt) {
         // 按来源文件分 Sheet
         const groups = {};
         filteredData.forEach(r => {
-            const src = r.__source__ ?? '未知来源';
+            const src = r[sourceKey] ?? '未知来源';
             if (!groups[src]) groups[src] = [];
             groups[src].push(r);
         });
@@ -3285,7 +3333,7 @@ function downloadFile(fmt) {
             const exp = rows.map(r => {
                 const n = {};
                 previewCols.forEach(c => { n[c] = r[c] ?? ''; });
-                if (includeSource) n['数据源'] = r.__source__ ?? '';
+                if (includeSource) n[exportSource] = r[sourceKey] ?? '';
                 return n;
             });
             // Sheet 名最长 31 字符（Excel 限制）
@@ -3293,34 +3341,55 @@ function downloadFile(fmt) {
             XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exp, { header: exportCols }), sheetName);
         });
         showToast(`📑 已按 ${Object.keys(groups).length} 个来源分 Sheet 导出`);
-    } else {
+    } else if (fmt !== 'csv') {
         const exp = filteredData.map(r => {
             const n = {};
             previewCols.forEach(c => { n[c] = r[c] ?? ''; });
-            if (includeSource) n['数据源'] = r.__source__ ?? '';
+            if (includeSource) n[exportSource] = r[sourceKey] ?? '';
             return n;
         });
         XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exp, { header: exportCols }), '合并数据');
     }
 
     if (fmt === 'csv') {
-        // CSV 只支持单 Sheet，始终导出全部筛选行
-        const exp = filteredData.map(r => {
-            const n = {};
-            previewCols.forEach(c => { n[c] = r[c] ?? ''; });
-            if (includeSource) n['数据源'] = r.__source__ ?? '';
-            return n;
+        // CSV 没有类型；危险文本统一做保护，原生数值不加前缀。
+        // 自行按 CSV 标准转义，确保单元格内逗号/引号/CR/LF均不能突破字段边界。
+        let protectedCount = 0;
+        const serialize = value => {
+            let text = String(value ?? '');
+            if (typeof value === 'string' && /^[\s\uFEFF]*(?:[=+@\-＝＋＠－]|[\u0000-\u001f\u007f])/.test(text)) {
+                text = "'" + text;
+                protectedCount++;
+            }
+            return '"' + text.replace(/"/g, '""') + '"';
+        };
+        const lines = [exportCols.map(serialize).join(',')];
+        filteredData.forEach(row => {
+            const values = previewCols.map(col => row[col] ?? '');
+            if (includeSource) values.push(row[sourceKey] ?? '');
+            lines.push(values.map(serialize).join(','));
         });
-        const wbCsv = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(wbCsv, XLSX.utils.json_to_sheet(exp, { header: exportCols }), '合并数据');
-        XLSX.writeFile(wbCsv, `merged_${new Date().toISOString().slice(0,10)}.csv`);
-        if (splitBySource) showToast('💡 CSV 不支持分 Sheet，已导出为单文件');
+        const blob = new Blob(['\uFEFF', lines.join('\r\n')], {type:'text/csv;charset=utf-8'});
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = 'merged_' + new Date().toISOString().slice(0,10) + '.csv';
+        document.body.appendChild(link);
+        link.click();
+        const objectURL = link.href;
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
+        const messages = [];
+        if (splitBySource) messages.push('CSV 不支持分 Sheet，已导出为单文件');
+        if (protectedCount) messages.push('已保护 ' + protectedCount + ' 个文本字段，原样请下载 Excel');
+        if (messages.length) showToast('💡 ' + messages.join('；'));
     } else {
         XLSX.writeFile(wb, `merged_${new Date().toISOString().slice(0,10)}.xlsx`);
     }
 }
 
 function clearAll() {
+    clearMappingConflict();
+    sourceKey = '__source__';
     uploadedFiles = []; parsedData = []; columnMappings = {}; mergedData = [];
     headerRowNumbers = {}; activeFilters = {}; previewCols = []; colSourceMap = {};
     deletedCells = {};
@@ -3330,13 +3399,13 @@ function clearAll() {
     sortCol = null; sortDir = 'asc';
     undoStack = []; redoStack = [];
     currentPage = 1; pageSize = 100;
+    mappingBody.replaceChildren(); mappingHead.replaceChildren();
     fileList.innerHTML = ''; mappingSection.classList.add('hidden'); previewSection.classList.add('hidden'); fileInput.value = '';
     document.getElementById('paginationBar').innerHTML = '';
     updateUndoRedoUI();
 }
 
 function escapeHtml(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-function escapeJs(s) { return String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'"); }
 </script>
 </body>
 </html>

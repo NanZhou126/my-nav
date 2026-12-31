@@ -75,3 +75,15 @@ node tests/navigation.security.browser.cjs
 2. 首页及其 CSS / JS 在同一次提交交付，先运行测试并在安全预览/受控环境实点；组件文件存在不等于已发布。只发布不含凭据、确已验收的改动。
 3. Pages 明确显示成功后，在正式网址检查目的地址、移动和桌面筛选、导航及原有入口。不应以 HTTP 200、效果图或静态测试代替交互验收。
 4. 出现回归时，优先使用 Pages 已知安全、已验证的部署回退，或以新提交撤销本次导航代码；**不强推、不覆盖用户新存的数据、不恢复含已撤销凭据的旧资源。** 回退后复检同一组入口和用户路径。
+
+## Excel 工具详细说明与安全依赖
+
+三个工具的功能、数据保真范围和限制：
+
+- [Excel 合并工具](docs/tools/excel-merge.md)
+- [Excel 笛卡尔积工具](docs/tools/excel-cartesian.md)
+- [Excel 模板数据填充工具](docs/tools/excel-template-fill.md)
+
+解析库使用官方固定版 SheetJS Community Edition 0.20.3 完整浏览器构建，仅从本站相对路径加载，无外部 CDN 回退。官方 0.18.5 已知 [CVE-2023-30533](https://cdn.sheetjs.com/advisories/CVE-2023-30533)、[CVE-2024-22363](https://cdn.sheetjs.com/advisories/CVE-2024-22363) 不应继续使用。新版本超出两项已知受影响版本，并非全站安全认证。许可证与第三方声明在 `vendor/sheetjs-0.20.3/`，官方来源和固定哈希见 [sheetjs.lock.json](sheetjs.lock.json)。维护时先运行 `node verify-vendor.cjs` 校验文件；该命令不执行第三方库或联网。
+
+[Excel 合成工作簿回归指南](docs/tools/excel-regression.md) 包含真实浏览器和独立下载回读步骤。无需提供真实工作文档。为了避免误覆盖，已有工作簿按每个工具的明确限制操作并保存新文件；遇到受保护/老格式、公式/合并区等不支持情形，不承诺静默保真。

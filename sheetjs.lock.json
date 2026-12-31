@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "package": "SheetJS Community Edition (xlsx)",
+  "version": "0.20.3",
+  "build": "full standalone browser",
+  "license": "Apache-2.0",
+  "officialSource": "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",
+  "officialArchive": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+  "officialInstallation": "https://docs.sheetjs.com/docs/getting-started/installation/standalone/",
+  "officialBuildVerification": "https://docs.sheetjs.com/docs/miscellany/contributing/",
+  "officialLicense": "https://docs.sheetjs.com/docs/miscellany/license/",
+  "upstreamSourceCommit": "8a7cfd47bde8258c0d91df6a737bf0136699cdf8",
+  "upstreamPublishedMd5": "6b3130af1ceadf07caa0ec08af7addff",
+  "upstreamPublishedSha256": null,
+  "sourceDownloadStatus": 200,
+  "archiveDownloadStatus": 200,
+  "checkedUtc": "2026-12-31T18:39:17Z",
+  "artifact": {
+    "path": "vendor/sheetjs-0.20.3/xlsx.full.min.js",
+    "bytes": 951904,
+    "sha256": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41",
+    "md5": "6b3130af1ceadf07caa0ec08af7addff",
+    "sriSha384": "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"
+  },
+  "archive": {
+    "bytes": 2409319,
+    "sha256": "8dc73fc3b00203e72d176e85b50938627c7b086e607c682e8d3c22c02bb99fe8",
+    "member": "package/dist/xlsx.full.min.js",
+    "directScriptExactlyEqual": true
+  },
+  "licenseFile": {
+    "path": "vendor/sheetjs-0.20.3/LICENSE",
+    "bytes": 11355,
+    "sha256": "4d2a38ac35cda06a555c84074a819d413339cd3691b822cae50f8f322fe01f64",
+    "members": [
+      "package/LICENSE",
+      "package/dist/LICENSE"
+    ],
+    "identical": true
+  },
+  "officialPackageMetadata": {
+    "name": "xlsx",
+    "version": "0.20.3",
+    "license": "Apache-2.0",
+    "runtimeDependencies": {}
+  },
+  "staticIndicators": {
+    "versionAssignment": true,
+    "cfbExport": true,
+    "typeDeclarationCFB": true,
+    "cfbUtilNames": [
+      "cfb_new",
+      "cfb_add",
+      "cfb_del",
+      "cfb_mov",
+      "cfb_gc"
+    ],
+    "cfbReadWriteFindNames": true
+  },
+  "advisories": [
+    {
+      "id": "CVE-2023-30533",
+      "url": "https://cdn.sheetjs.com/advisories/CVE-2023-30533",
+      "firstFixed": "0.19.3"
+    },
+    {
+      "id": "CVE-2024-22363",
+      "url": "https://cdn.sheetjs.com/advisories/CVE-2024-22363",
+      "firstFixed": "0.20.2"
+    }
+  ],
+  "vendorScriptModified": false,
+  "vendorScriptExecuted": false,
+  "runtimeCompatibilityVerified": false
+}
