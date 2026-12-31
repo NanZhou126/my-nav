@@ -628,21 +628,25 @@ async function rawLoad() {
   const branch = ghConfig.branch || RAW_BRANCH;
   const path   = ghConfig.path   || RAW_PATH;
   if (!owner || !repo) return null;
-  const url = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + '/' + path;
-  try {
-    showSyncStatus('loading', '正在加载数据…');
-    const res = await fetch(url + '?t=' + Date.now()); // 防缓存
-    if (!res.ok) {
-      if (res.status === 404) { showSyncStatus('warn', '数据文件不存在，使用默认数据'); return null; }
-      throw new Error('HTTP ' + res.status);
-    }
-    const json = await res.json();
-    showSyncStatus('ok', '数据已加载 ✓');
-    return json;
-  } catch(e) {
-    showSyncStatus('warn', '加载数据失败：' + e.message);
-    return null;
+  const rawUrl = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + '/' + path;
+  // 默认仓库的数据随本站部署，优先使用同源文件，避免 GitHub Raw 在部分网络不可达。
+  // 自定义仓库仍保持原本的 GitHub Raw 读取逻辑。
+  const isDefault = owner === RAW_OWNER && repo === RAW_REPO && branch === RAW_BRANCH && path === RAW_PATH;
+  const urls = isDefault ? ['./' + RAW_PATH, rawUrl] : [rawUrl];
+  showSyncStatus('loading', '正在加载数据…');
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url + '?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const json = await res.json();
+      if (!Array.isArray(json.categories) || !Array.isArray(json.tools)) throw new Error('数据格式错误');
+      showSyncStatus('ok', '数据已加载 ✓');
+      return json;
+    } catch(e) { lastError = e; }
   }
+  showSyncStatus('warn', '加载数据失败：' + (lastError?.message || '未知错误'));
+  return null;
 }
 
 
