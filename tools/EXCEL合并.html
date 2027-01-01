@@ -1206,6 +1206,35 @@
                 <div class="upload-hint">支持 .xlsx, .xls, .csv，可多选</div>
             </div>
             <input type="file" id="fileInput" multiple accept=".xlsx,.xls,.csv">
+            <div id="csvImportOptions" style="border:2px solid #d6c6ef;border-radius:16px;padding:12px;margin:12px 0;background:#faf7ff;">
+                <div style="font-weight:700;color:#3b2e6b;margin-bottom:8px;">CSV 读取设置（仅对接下来上传的 CSV 生效）</div>
+                <div style="display:flex;flex-wrap:wrap;gap:12px;">
+                    <label style="flex:1 1 190px;font-size:0.88rem;font-weight:600;min-width:0;">来源编码
+                        <select id="csvEncoding" style="display:block;width:100%;margin-top:5px;padding:8px;border:2px solid #9b5de5;border-radius:9px;background:white;color:#3b2e6b;font-size:0.85rem;">
+                            <option value="auto" selected>BOM / 严格 UTF-8（默认）</option>
+                            <option value="utf-8">UTF-8</option>
+                            <option value="utf-16le">UTF-16LE（无 BOM 也可）</option>
+                            <option value="gb18030">GB18030（含 GBK）</option>
+                        </select>
+                    </label>
+                    <label style="flex:1 1 160px;font-size:0.88rem;font-weight:600;min-width:0;">分隔符
+                        <select id="csvDelimiter" style="display:block;width:100%;margin-top:5px;padding:8px;border:2px solid #9b5de5;border-radius:9px;background:white;color:#3b2e6b;font-size:0.85rem;">
+                            <option value="auto" selected>自动识别（默认）</option>
+                            <option value="comma">逗号 ,</option>
+                            <option value="semicolon">分号 ;</option>
+                            <option value="tab">制表符 Tab</option>
+                        </select>
+                    </label>
+                    <label style="flex:1 1 200px;font-size:0.88rem;font-weight:600;min-width:0;">数据读取方式
+                        <select id="csvValueMode" style="display:block;width:100%;margin-top:5px;padding:8px;border:2px solid #9b5de5;border-radius:9px;background:white;color:#3b2e6b;font-size:0.85rem;">
+                            <option value="raw" selected>原样文本（默认，不推断）</option>
+                            <option value="legacy">旧式识别（规范化为文本）</option>
+                        </select>
+                    </label>
+                </div>
+                <p id="csvModeHint" style="font-size:0.84rem;line-height:1.55;color:#594b74;margin:9px 0 0;">默认保持 CSV 中的完整文字、前导零和日期字面值，不猜类型。旧式识别只在手动选择时使用，常见数字、ISO 日期和布尔值会规范化为文本，可能失去前导零、日期原表示或数值精度；不会改变 Excel 原生数据类型。无 BOM 的 GB18030 / UTF-16LE 请明确选择，并核对预览。</p>
+                <div id="csvImportFeedback" role="alert" class="hidden" style="border:1px solid #b72c42;background:#fff0f2;color:#772030;border-radius:10px;padding:8px;margin-top:8px;font-size:0.86rem;line-height:1.5;overflow-wrap:anywhere;white-space:pre-wrap;"></div>
+            </div>
             <div class="file-list" id="fileList"></div>
         </div>
         <div class="card hidden" id="mappingSection">
@@ -1292,7 +1321,7 @@
                 </table>
             </div>
             <div id="paginationBar"></div>
-            <p style="font-size:0.9rem;margin:10px 0;">按值合并，不复制公式或格式。Excel 数值、布尔值和文本分别保留；日期可能显示为序号。CSV 不保存单元格类型。</p>
+            <p style="font-size:0.9rem;margin:10px 0;">按值合并，不复制公式或一般单元格样式。Excel 原生数值、布尔值、文本及日期/时间格式分别保留，日期统一使用1900基准。CSV 不保存单元格类型，原生日期/时间按显示文本导出。</p>
             <p id="csvSafetyHint" style="font-size:0.87rem;color:#594b74;margin:8px 0 12px;line-height:1.55;">CSV 为降低文本被表格软件识别为公式的风险，会给存在风险的文本前加一个单引号；原生数字（含负数）不变。需要精确保留文本字符和类型时，请下载 Excel。</p>
             <div class="btn-group" style="align-items:center;flex-wrap:wrap;gap:12px;">
                 <label style="display:flex;align-items:center;gap:8px;font-weight:700;color:#3b2e6b;background:#fee440;padding:10px 20px;border-radius:60px;border:3px solid #3b2e6b;box-shadow:0 5px 0 #3b2e6b;cursor:pointer;user-select:none;">
@@ -1319,11 +1348,12 @@ let mergedData = [];
 let previewCols = [];
 // 来源内部键随实际业务字段避让，不占用用户字段名称。
 let sourceKey = "__source__";
+let literalCsvSources = new Set();
 let colSourceMap = {};
 let deletedCells = {};
 let cellMappings = {};
 let headerRowNumbers = {};
-let activeFilters = {};
+let activeFilters = Object.create(null);
 let openSourcePopover = null;
 let openFilterDropdown = null;
 let editingHeader = null;
@@ -1383,7 +1413,7 @@ uploadZone.addEventListener('click', () => fileInput.click());
 uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('dragover'); });
 uploadZone.addEventListener('dragleave', e => { e.preventDefault(); uploadZone.classList.remove('dragover'); });
 uploadZone.addEventListener('drop', e => { e.preventDefault(); uploadZone.classList.remove('dragover'); processFiles(Array.from(e.dataTransfer.files)); });
-fileInput.addEventListener('change', e => processFiles(Array.from(e.target.files)));
+fileInput.addEventListener('change', e => { const files = Array.from(e.target.files); e.target.value = ''; processFiles(files); });
 mergeBtn.addEventListener('click', mergeFiles);
 clearBtn.addEventListener('click', clearAll);
 downloadBtn.addEventListener('click', () => downloadFile('xlsx'));
@@ -1500,6 +1530,154 @@ function trimEmptyRowsAndCols(rows) {
     });
 }
 
+// CSV是文本协议：先显式解码，再按引用/分隔符解析。绝不以日期或数值推断替代默认原文。
+const CSV_DELIMITERS = { comma: ',', semicolon: ';', tab: '\t' };
+const CSV_DELIMITER_NAMES = { comma: '逗号', semicolon: '分号', tab: '制表符' };
+const CSV_ENCODING_NAMES = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16LE', gb18030: 'GB18030' };
+
+function getCsvOptions() {
+    return {
+        encoding: document.getElementById('csvEncoding').value,
+        delimiter: document.getElementById('csvDelimiter').value,
+        mode: document.getElementById('csvValueMode').value
+    };
+}
+
+function showCsvFeedback(messages) {
+    const feedback = document.getElementById('csvImportFeedback');
+    feedback.textContent = messages.join('\n');
+    feedback.classList.toggle('hidden', messages.length === 0);
+}
+
+function decodeCsvBytes(bytes, selected) {
+    let bom = '';
+    if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) bom = 'utf-8';
+    else if (bytes[0] === 0xFF && bytes[1] === 0xFE) bom = 'utf-16le';
+    else if (bytes[0] === 0xFE && bytes[1] === 0xFF) bom = 'utf-16be';
+    if (bom === 'utf-16be') throw new Error('检测到 UTF-16BE BOM，请在原软件另存为 UTF-8 或 UTF-16LE 再上传。');
+    const encoding = selected === 'auto' ? (bom || 'utf-8') : selected;
+    if (!Object.hasOwn(CSV_ENCODING_NAMES, encoding)) throw new Error('请选择支持的 CSV 来源编码。');
+    if (bom && bom !== encoding) throw new Error('文件 BOM 与所选来源编码 ' + CSV_ENCODING_NAMES[encoding] + ' 冲突，请选正确编码再上传。');
+    let text;
+    try {
+        text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch (_) {
+        throw new Error('无法按 ' + CSV_ENCODING_NAMES[encoding] + ' 严格解码。请选择原文件编码（UTF-8、UTF-16LE 或 GB18030），再上传；不会以乱码替代。');
+    }
+    if (text.includes('\0')) throw new Error('解码后存在 NUL 控制字符，可能是无 BOM 的 UTF-16LE 或非文本文件。请确认来源编码及文件格式再上传。');
+    return { text, encoding, hasBom: !!bom };
+}
+
+function detectCsvDelimiter(text) {
+    // 按首个非空的逻辑记录识别常见分隔符；引号中的标点不计。
+    let quoted = false, counts = {comma:0, semicolon:0, tab:0}, content = false;
+    const decide = () => {
+        const used = Object.keys(counts).filter(key => counts[key] > 0);
+        if (used.length > 1) throw new Error('首条记录存在多个分隔符候选。请明确选择逗号、分号或制表符后再上传，避免字段拆错。');
+        return used[0] || 'comma';
+    };
+    for (let i=0; i<text.length; i++) {
+        const ch = text[i];
+        if (ch === '"') {
+            content = true;
+            if (quoted && text[i+1] === '"') i++;
+            else quoted = !quoted;
+            continue;
+        }
+        if (quoted) { content = true; continue; }
+        if (ch === '\r' || ch === '\n') {
+            if (content || Object.values(counts).some(n => n)) return decide();
+            if (ch === '\r' && text[i+1] === '\n') i++;
+            counts = {comma:0, semicolon:0, tab:0}; content = false;
+            continue;
+        }
+        if (ch === ',') counts.comma++;
+        else if (ch === ';') counts.semicolon++;
+        else if (ch === '\t') counts.tab++;
+        else if (ch !== ' ') content = true;
+    }
+    return decide();
+}
+
+function parseCsvText(text, separator) {
+    // 引号内的 CR/LF、空格及双引号是数据；记录分隔符与字段引用不会混淆。
+    const rows = [];
+    let row = [], field = '', state = 'start', touched = false, width = 0;
+    const finishField = () => {
+        row.push(field);
+        if (row.length > MAX_COLS) throw new Error('CSV 字段数超过 ' + MAX_COLS + ' 列限制，原文件未导入。');
+        field = ''; state = 'start';
+    };
+    const finishRecord = () => {
+        finishField(); width = Math.max(width, row.length); rows.push(row);
+        row = []; touched = false;
+    };
+    for (let i=0; i<text.length; i++) {
+        const ch = text[i];
+        if (state === 'quoted') {
+            if (ch === '"') {
+                if (text[i+1] === '"') { field += '"'; i++; }
+                else state = 'closed';
+            } else field += ch;
+            continue;
+        }
+        if (ch === separator) { finishField(); touched = true; continue; }
+        if (ch === '\r' || ch === '\n') {
+            if (ch === '\r' && text[i+1] === '\n') i++;
+            finishRecord(); continue;
+        }
+        if (state === 'closed') throw new Error('CSV 第 ' + (rows.length+1) + ' 条记录第 ' + (row.length+1) + ' 字段的引用引号后存在异常字符，请修正原文件或分隔符。');
+        if (ch === '"') {
+            if (state !== 'start') throw new Error('CSV 第 ' + (rows.length+1) + ' 条记录第 ' + (row.length+1) + ' 字段存在未按规则引用的引号，请修正原文件或分隔符。');
+            state = 'quoted'; touched = true;
+        } else {
+            field += ch; state = 'plain'; touched = true;
+        }
+    }
+    if (state === 'quoted') throw new Error('CSV 第 ' + (rows.length+1) + ' 条记录第 ' + (row.length+1) + ' 字段的引号未闭合；未导入任何部分数据。');
+    if (touched || row.length || field.length || state === 'closed') finishRecord();
+    if (!rows.length) throw new Error('CSV 没有可读取的字段。');
+    // 保留列宽和空字段；超出表头的实际字段在映射区域自动补名称，绝不截掉。
+    rows.forEach(r => { while (r.length < width) r.push(''); });
+    return { rows, width };
+}
+
+function readCsvFile(bytes, file, options) {
+    const decoded = decodeCsvBytes(bytes, options.encoding);
+    const delimiter = options.delimiter === 'auto' ? detectCsvDelimiter(decoded.text) : options.delimiter;
+    if (!Object.hasOwn(CSV_DELIMITERS, delimiter)) throw new Error('请选择支持的 CSV 分隔符。');
+    const parsed = parseCsvText(decoded.text, CSV_DELIMITERS[delimiter]);
+    const csv = { encoding: decoded.encoding, hasBom: decoded.hasBom, delimiter, mode: options.mode === 'legacy' ? 'legacy' : 'raw', width: parsed.width };
+    uploadedFiles.push(file);
+    parsedData.push({ fileName: file.name, rawRows: parsed.rows, sheetNames: ['CSV'], selectedSheet: 'CSV', csv });
+    headerRowNumbers[parsedData.length - 1] = 1;
+}
+
+// 只有用户明确打开旧式识别时才做以下可解释的文本规范化。
+// 不执行公式；字段名仍是原文。结果仍为字符串而不是Excel原生数字/日期。
+function normalizeLegacyCsvText(value) {
+    const text = String(value ?? ''), token = text.trim();
+    if (!token) return text;
+    if (/^(true|false)$/i.test(token)) return token.toLowerCase();
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(token)) {
+        const number = Number(token);
+        if (Number.isFinite(number)) return String(number);
+    }
+    const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?)?$/.exec(token);
+    if (match) {
+        const year = +match[1], month = +match[2], day = +match[3], hour = +(match[4] || 0), minute = +(match[5] || 0), second = +(match[6] || 0), ms = +(match[7] || '').padEnd(3,'0');
+        if (year >= 1900 && hour < 24 && minute < 60 && second < 60) {
+            const utc = new Date(Date.UTC(year, month - 1, day, hour, minute, second, ms));
+            if (utc.getUTCFullYear() === year && utc.getUTCMonth() === month-1 && utc.getUTCDate() === day) {
+                let serial = utc.getTime()/86400000 + 25569;
+                if (serial < 61) serial -= 1;
+                return String(serial);
+            }
+        }
+    }
+    return text;
+}
+
 // ==================== 文件处理 ====================
 async function processFiles(files) {
     const validFiles = files.filter(f => /\.(xlsx|xls|csv)$/i.test(f.name));
@@ -1526,20 +1704,25 @@ async function processFiles(files) {
 
     showLoading('📂 正在解析文件…', `共 ${newFiles.length} 个文件`, 0);
 
+    const csvOptions = getCsvOptions(), csvFailures = [];
+    const includesCsv = newFiles.some(f => /\.csv$/i.test(f.name));
+    if (includesCsv) showCsvFeedback([]);
     let needsRefresh = false;
     for (let i = 0; i < newFiles.length; i++) {
         const file = newFiles[i];
         updateLoading(`${file.name} (${i+1}/${newFiles.length})`, Math.round((i / newFiles.length) * 80));
         await new Promise(r => setTimeout(r, 0)); // yield to UI
         try {
-            await parseFile(file);
+            await parseFile(file, csvOptions);
             needsRefresh = true;
         } catch(e) {
             console.error('解析失败', file.name, e);
+            if (/\.csv$/i.test(file.name)) csvFailures.push(file.name + '：' + (e?.message || 'CSV读取失败，请核对原文件与设置。'));
             showToast(`⚠️ 解析失败: ${file.name}`);
         }
     }
 
+    if (includesCsv) showCsvFeedback(csvFailures);
     updateLoading('正在渲染…', 90);
     await new Promise(r => setTimeout(r, 0));
 
@@ -1564,13 +1747,116 @@ async function processFiles(files) {
     hideLoading();
 }
 
-async function parseFile(file) {
+// 原生Excel日期用“已归一的数值序号 + 日期格式 + 语义种类”保存。
+// 只信任单元格明确的数字格式；普通数字、字符串、CSV 不进行日期猜测。
+function isTemporal(value) {
+    return !!value && typeof value === 'object' && value.__excelTemporal === true;
+}
+
+function displayValue(value) {
+    return isTemporal(value) ? value.text : String(value ?? '');
+}
+
+function temporalKind(format) {
+    if (typeof format !== 'string' || !XLSX.SSF.is_date(format)) return null;
+    // 去掉转义、引号内文字、填充字符后才检查Excel数值格式控制符。
+    const sections = format.replace(/"(?:[^"]|"")*"/g, '').replace(/\\.|_.|\*./g, '').split(';').slice(0,3);
+    const kinds = new Set();
+    for (const section of sections) {
+        if (!section.trim() || section.trim() === '@') continue;
+        if (!XLSX.SSF.is_date(section)) { kinds.add('unknown'); continue; }
+        const elapsed = /\[(?:h+|m+|s+)\]/i.test(section);
+        const tokens = section.replace(/\[[^\]]+\]/g, '');
+        if (elapsed) {
+            kinds.add(/[ydge]/i.test(tokens) ? 'unknown' : 'duration');
+        } else if (/[ydge]/i.test(tokens)) {
+            kinds.add('date');
+        } else if (/[hs]/i.test(tokens) || /am\/pm|a\/p/i.test(tokens)) {
+            kinds.add('time');
+        } else if (/m/i.test(tokens)) {
+            kinds.add('date');
+        } else kinds.add('unknown');
+    }
+    return kinds.size === 1 ? [...kinds][0] : 'unknown';
+}
+
+function workbookUses1904(wb) {
+    const value = wb.Workbook?.WBProps?.date1904;
+    return value === true || value === 1 || value === '1' || value === 'true';
+}
+
+function temporalFromCell(value, format, kind, source1904, formatted) {
+    let serial = value, issue = '';
+    if (kind === 'date' && source1904) {
+        serial += 1462;
+        // Excel 1900误含2月29日。1904中负序号若实际早于1900-03-01，需额外减一。
+        if (serial < 61) serial -= 1;
+        if (serial < 1 || serial >= 2958466) issue = '真实日期超出统一1900日期基准可正常显示的范围';
+    } else if (kind === 'unknown' && source1904) {
+        issue = '此自定义日期格式混合了不同语义，无法安全决定是否换算1904基准';
+    }
+    let text;
+    try { text = XLSX.SSF.format(format, serial, { date1904: false }); }
+    catch (_) { text = formatted; }
+    if (text === undefined || text === null || text === '') text = formatted || String(serial);
+    return { __excelTemporal: true, serial, format, kind, text: String(text), issue };
+}
+
+function extractSheetRows(sheet, wb, fileName) {
+    const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    if (/\.csv$/i.test(fileName) || !sheet['!ref']) return trimEmptyRowsAndCols(rows);
+    const range = XLSX.utils.decode_range(sheet['!ref']);
+    const source1904 = workbookUses1904(wb);
+    const formatKinds = new Map();
+    // 稀疏工作表只扫描实际已存在的单元格，而非重新遍历整个矩形。
+    for (const addr of Object.keys(sheet)) {
+        if (addr.startsWith('!')) continue;
+        const cell = sheet[addr];
+        if (!cell || typeof cell.v !== 'number' || typeof cell.z !== 'string' || cell.z === 'General') continue;
+        if (!formatKinds.has(cell.z)) {
+            let kind = null;
+            try { kind = temporalKind(cell.z); } catch (_) { kind = null; }
+            formatKinds.set(cell.z, kind);
+        }
+        const kind = formatKinds.get(cell.z);
+        if (!kind) continue;
+        const coord = XLSX.utils.decode_cell(addr);
+        const row = rows[coord.r - range.s.r], col = coord.c - range.s.c;
+        if (!row || col < 0 || col >= row.length || row[col] === '' || row[col] == null) continue;
+        // 0.20.3 的 sheet_to_json 在读取格式时可能已把原生序号转为本地 JS Date。
+        // 必须使用底层 cell.v，避免重复转换、时区偏移及 Excel 1900 虚拟闰日丢失。
+        row[col] = temporalFromCell(cell.v, cell.z, kind, source1904, cell.w);
+    }
+    return trimEmptyRowsAndCols(rows);
+}
+
+function equalMergedValues(a, b) {
+    if (isTemporal(a) || isTemporal(b)) {
+        return isTemporal(a) && isTemporal(b) && a.kind === b.kind && a.serial === b.serial &&
+            (a.kind !== 'unknown' || a.format === b.format);
+    }
+    return a === b;
+}
+
+function mergedValueKind(value) {
+    return isTemporal(value) ? ({date:'日期/日期时间', time:'时刻', duration:'时长', unknown:'自定义日期格式'}[value.kind] || '日期格式')
+        : typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔值' : '文本';
+}
+
+function dedupCellKey(value) {
+    // 保持旧版普通值按文本去重的规则，只隔离原生日期和显示相同的普通文本/数字。
+    return isTemporal(value) ? ['temporal', value.kind, value.serial, value.kind === 'unknown' ? value.format : '']
+        : ['plain', String(value ?? '')];
+}
+
+async function parseFile(file, csvOptions) {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = async e => {
             try {
                 const data = new Uint8Array(e.target.result);
-                const wb = XLSX.read(data, { type: 'array' });
+                if (/\.csv$/i.test(file.name)) { readCsvFile(data, file, csvOptions); resolve(); return; }
+                const wb = XLSX.read(data, { type: 'array', cellNF: true, cellDates: false });
                 const sheetNames = wb.SheetNames;
 
                 if (sheetNames.length > 1) {
@@ -1583,7 +1869,7 @@ async function parseFile(file) {
                     // 每个选中的 sheet 作为独立"文件"载入
                     for (const sheetName of chosen) {
                         const sheet = wb.Sheets[sheetName];
-                        const rows = trimEmptyRowsAndCols(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' }));
+                        const rows = extractSheetRows(sheet, wb, file.name);
                         const colCount = Math.max(...rows.map(r => r.length), 0);
                         if (colCount > MAX_COLS) {
                             showToast(`⚠️ ${file.name}[${sheetName}] 列数(${colCount})超过${MAX_COLS}列限制，已跳过`);
@@ -1597,7 +1883,7 @@ async function parseFile(file) {
                 } else {
                     // 单 Sheet
                     const sheet = wb.Sheets[sheetNames[0]];
-                    const rows = trimEmptyRowsAndCols(XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' }));
+                    const rows = extractSheetRows(sheet, wb, file.name);
                     const colCount = Math.max(...rows.map(r => r.length), 0);
                     if (colCount > MAX_COLS) {
                         showToast(`⚠️ ${file.name} 列数(${colCount})超过${MAX_COLS}列限制`);
@@ -1677,7 +1963,8 @@ function renderFileList() {
         name.textContent = file.name.length > 30 ? file.name.slice(0,28) + '…' : file.name;
         const sheet = data?.sheetNames?.length > 1 ? ` · 📋 ${data.selectedSheet}` : '';
         const rowCount = data ? Math.max(0, data.rawRows.length - 1) : 0;
-        el.querySelector('.file-meta').textContent = `${rowCount.toLocaleString()} 行数据 · ${(file.size / 1024 / 1024).toFixed(1)} MB${sheet}`;
+        const csvInfo = data?.csv ? ' · CSV ' + CSV_ENCODING_NAMES[data.csv.encoding] + (data.csv.hasBom ? ' BOM' : '') + ' · ' + CSV_DELIMITER_NAMES[data.csv.delimiter] + ' · ' + (data.csv.mode === 'legacy' ? '旧式识别' : '原样文本') : '';
+        el.querySelector('.file-meta').textContent = `${rowCount.toLocaleString()} 行数据 · ${(file.size / 1024 / 1024).toFixed(1)} MB${sheet}${csvInfo}`;
     });
 }
 
@@ -1770,7 +2057,7 @@ function columnHasData(rows, colIndex, startRow) {
     for (let r = startRow; r < rows.length; r++) {
         const row = rows[r] || [];
         const val = row[colIndex];
-        if (val !== undefined && val !== null && String(val).trim() !== '') {
+        if (val !== undefined && val !== null && displayValue(val).trim() !== '') {
             return true;
         }
     }
@@ -1789,8 +2076,22 @@ function buildColumnMappings() {
     columnMappings = {};
     parsedData.forEach((file, fi) => {
         const rowNum = headerRowNumbers[fi] || 1;
-        const headers = extractHeaders(file.rawRows, rowNum);
-        columnMappings[fi] = {};
+        const headers = extractHeaders(file.rawRows, rowNum, !!file.csv);
+        columnMappings[fi] = Object.create(null);
+        if (file.csv) {
+            // CSV字段名称、空列及缺表头字段的位置均不经 trim 或字典名称推断。
+            const used = new Set(headers.filter(h => h !== ''));
+            const prefix = getFileShortName(file.fileName);
+            let counter = 1;
+            file.csvHeaderTargets = headers.map(h => {
+                if (h !== '') return h;
+                let name;
+                do { name = prefix + '-列' + String(counter++).padStart(3,'0'); } while (used.has(name));
+                used.add(name); return name;
+            });
+            file.currentHeaders = headers;
+            return;
+        }
         
         const filePrefix = getFileShortName(file.fileName);
         let emptyCounter = 1;
@@ -1814,10 +2115,13 @@ function buildColumnMappings() {
     });
 }
 
-function extractHeaders(rows, n) {
+function extractHeaders(rows, n, literal = false) {
     if (!rows || rows.length < n) return [];
     const headerRow = rows[n-1] || [];
-    return headerRow.map(cell => (cell === undefined || cell === null) ? '' : String(cell).trim());
+    return headerRow.map(cell => {
+        const text = displayValue(cell);
+        return literal ? text : text.trim();
+    });
 }
 
 function getSampleCell(fileIdx, colIdx) {
@@ -1827,7 +2131,7 @@ function getSampleCell(fileIdx, colIdx) {
     const sampleRowIdx = headerRowNum;
     if (file.rawRows.length <= sampleRowIdx) return '';
     const row = file.rawRows[sampleRowIdx] || [];
-    return row[colIdx] !== undefined ? String(row[colIdx]) : '';
+    return row[colIdx] !== undefined ? displayValue(row[colIdx]) : '';
 }
 
 // 获取单元格显示名称（优先使用独立映射）
@@ -1838,6 +2142,7 @@ function getDisplayColumnName(fileIdx, orig, colIdx, rowIdx) {
         return cellMappings[cellKey];
     }
     
+    if (parsedData[fileIdx]?.csv) return parsedData[fileIdx].csvHeaderTargets?.[colIdx] ?? orig;
     // 2. 其次检查空表头的自动命名
     const mapping = columnMappings[fileIdx] || {};
     if (mapping[`__empty_${colIdx}`]) {
@@ -1946,7 +2251,7 @@ function showDeletedCells() {
 function getMappingColumns(file, fi) {
     const rowNum = headerRowNumbers[fi] || 1;
     return (file.currentHeaders || []).flatMap((original, index) =>
-        columnHasData(file.rawRows, index, rowNum) ? [{ original, index }] : []);
+        (file.csv || columnHasData(file.rawRows, index, rowNum)) ? [{ original, index }] : []);
 }
 
 function syncMappingSelection() {
@@ -2104,7 +2409,7 @@ function getColumnSamples(fileIdx, colIdx) {
     const rowNum = headerRowNumbers[fileIdx] || 1;
     const samples = [];
     for (let r = rowNum; r < Math.min(rowNum + 30, file.rawRows.length); r++) {
-        const val = String(file.rawRows[r]?.[colIdx] ?? '').trim();
+        const val = displayValue(file.rawRows[r]?.[colIdx]).trim();
         if (val) samples.push(val.toLowerCase());
     }
     return samples;
@@ -2239,35 +2544,23 @@ document.addEventListener('click', e => {
 });
 
 // ==================== 重置函数 ====================
-function resetAllNames() { 
-    // 清空单元格级映射
+function resetAllNames() {
     cellMappings = {};
-    
-    // 重新构建全局映射
-    parsedData.forEach((f,fi) => { 
-        columnMappings[fi] = {}; 
-        const filePrefix = getFileShortName(f.fileName);
-        let emptyCounter = 1;
-        
-        f.currentHeaders.forEach((h, idx) => { 
-            if (columnHasData(f.rawRows, idx, headerRowNumbers[fi] || 1)) {
-                if (h && h.trim() !== '') {
-                    columnMappings[fi][h] = h;
-                } else {
-                    const autoName = `${filePrefix}-列${emptyCounter.toString().padStart(3, '0')}`;
-                    emptyCounter++;
-                    columnMappings[fi][autoName] = autoName;
-                    columnMappings[fi][`__empty_${idx}`] = autoName;
-                }
-            }
-        });
-    }); 
-    renderMappingTable(); 
+    buildColumnMappings();
+    renderMappingTable();
 }
 
 // ==================== 合并 ====================
 function isMergeBlank(value) {
     return value === undefined || value === null || (typeof value === 'string' && value.trim() === '');
+}
+
+function isLiteralBlank(value) {
+    return value === undefined || value === null || value === '';
+}
+
+function isPreviewMergeBlank(row, value) {
+    return literalCsvSources.has(row[sourceKey]) ? isLiteralBlank(value) : isMergeBlank(value);
 }
 
 function showMappingConflict(file, row, target, first, second) {
@@ -2279,6 +2572,17 @@ function showMappingConflict(file, row, target, first, second) {
     downloadBtn.disabled = true;
     downloadCsvBtn.disabled = true;
     hint.scrollIntoView({ block: 'nearest' });
+}
+
+function showTemporalIssue(file, row, field, issue) {
+    const hint = document.getElementById('mappingError');
+    const sheet = file.selectedSheet ? '（工作表：' + file.selectedSheet + '）' : '';
+    hint.textContent = '合并已停止：' + file.fileName + sheet + '，第 ' + (row + 1) + ' 读取行（含表头），原字段“' + (field.original || '无表头') + '”（原列 ' + (field.index + 1) + '）' + issue + '。请在原表确认日期并使用明确的日期、时间或文本格式后重试；不会擅自换算。原文件未修改。';
+    hint.classList.remove('hidden');
+    previewSection.classList.add('hidden');
+    downloadBtn.disabled = true;
+    downloadCsvBtn.disabled = true;
+    hint.scrollIntoView({block:'nearest'});
 }
 
 function clearMappingConflict() {
@@ -2343,50 +2647,55 @@ function mergeFiles() {
     if (finalColsSet.size === 0) { alert('请至少选择一列'); return; }
     const nextCols = [...finalColsSet];
     const nextSourceKey = chooseSourceKey(nextCols);
+    const nextLiteralCsvSources = new Set(parsedData.filter(file => file.csv?.mode === 'raw').map(file => file.fileName));
     const nextData = [];
     // 确认所有行无冲突后才提交合并结果，避免半张表或旧预览被误导出。
     for (let fi = 0; fi < parsedData.length; fi++) {
         const file = parsedData[fi], fields = selected[fi];
         const headerRowNum = headerRowNumbers[fi] || 1;
-        const textOnly = /\.csv$/i.test(file.fileName);
+        const textOnly = !!file.csv;
+        const blank = file.csv?.mode === 'raw' ? isLiteralBlank : isMergeBlank;
         const duplicates = new Set(fields.map(f => f.target)).size < fields.length;
         
         for (let r = headerRowNum; r < file.rawRows.length; r++) {
             const rowArr = file.rawRows[r] || [];
-            if (rowArr.every(isMergeBlank)) continue;
+            if (rowArr.every(blank)) continue;
             
-            const newRow = { [nextSourceKey]: file.fileName };
+            const newRow = Object.create(null);
+            newRow[nextSourceKey] = file.fileName;
             nextCols.forEach(col => newRow[col] = '');
             const assigned = duplicates ? new Map() : null;
             
             for (const field of fields) {
                 const { index, target } = field;
                 const cell = rowArr[index] ?? '';
-                const value = textOnly ? String(cell) : cell;
+                const value = textOnly ? (file.csv.mode === 'legacy' ? normalizeLegacyCsvText(cell) : String(cell)) : cell;
+                if (isTemporal(value) && value.issue) { showTemporalIssue(file, r, field, value.issue); return; }
                 const previous = assigned?.get(target);
                 if (previous) {
                     const prior = newRow[target];
-                    if (!isMergeBlank(prior) && !isMergeBlank(value) && prior !== value) {
+                    if (!blank(prior) && !blank(value) && !equalMergedValues(prior, value)) {
                         showMappingConflict(file, r, target, previous, field);
                         return;
                     }
                     // 不同源表分别产生独立数据行；同一行重复目标只允许相同原生值或空值互补。
-                    if (!isMergeBlank(prior) || isMergeBlank(value)) continue;
+                    if (!blank(prior) || blank(value)) continue;
                 }
                 newRow[target] = value;
                 assigned?.set(target, field);
             }
-            if (nextCols.some(col => !isMergeBlank(newRow[col]))) nextData.push(newRow);
+            if (nextCols.some(col => !blank(newRow[col]))) nextData.push(newRow);
         }
     }
 
     previewCols = nextCols;
     sourceKey = nextSourceKey;
+    literalCsvSources = nextLiteralCsvSources;
     mergedData = nextData;
     clearMappingConflict();
     colSourceMap = Object.fromEntries(previewCols.map(c => [c, new Set()]));
     selected.forEach((columns, fi) => columns.forEach(({ target }) => colSourceMap[target].add(parsedData[fi].fileName)));
-    activeFilters = {};
+    activeFilters = Object.create(null);
     regexFilter = null;
     sortCol = null; sortDir = 'asc';
     currentPage = 1;
@@ -2601,14 +2910,14 @@ function renderPreviewBody() {
     const pageRows = filtered.slice(start, start + pageSize);
 
     // 收集当前有效的文字筛选关键词（用于高亮）
-    const highlights = {}; // col -> keyword
+    const highlights = Object.create(null); // col -> keyword
     Object.keys(activeFilters).forEach(col => {
         const f = activeFilters[col];
         if (f.mode === 'contains' && f.text.trim()) highlights[col] = f.text.trim();
     });
 
     function renderCell(val, col) {
-        const str = String(val ?? '');
+        const str = displayValue(val);
         const kw = highlights[col];
         let content;
         if (kw && str) {
@@ -2652,9 +2961,9 @@ function getFilteredData() {
     if (activeCols.length) {
         filtered = filtered.filter(row => activeCols.every(col => {
             const d = activeFilters[col];
-            const val = String(row[col] ?? '');
-            if (d.mode === 'empty') return val.trim() === '';
-            if (d.mode === 'notempty') return val.trim() !== '';
+            const val = displayValue(row[col]);
+            if (d.mode === 'empty') return isPreviewMergeBlank(row, row[col]);
+            if (d.mode === 'notempty') return !isPreviewMergeBlank(row, row[col]);
             return val.toLowerCase().includes(d.text.toLowerCase().trim());
         }));
     }
@@ -2662,7 +2971,7 @@ function getFilteredData() {
     if (regexFilter) {
         const { column, pattern, isMatch } = regexFilter;
         filtered = filtered.filter(row => {
-            const val = String(row[column] ?? '');
+            const val = displayValue(row[column]);
             const matched = pattern.test(val);
             return isMatch ? matched : !matched;
         });
@@ -2674,10 +2983,10 @@ function getFilteredData() {
             const va = a[sortCol] ?? '';
             const vb = b[sortCol] ?? '';
             // 尝试数值排序
-            const na = parseFloat(va), nb = parseFloat(vb);
+            const na = isTemporal(va) ? va.serial : parseFloat(va), nb = isTemporal(vb) ? vb.serial : parseFloat(vb);
             let cmp;
             if (!isNaN(na) && !isNaN(nb)) cmp = na - nb;
-            else cmp = String(va).localeCompare(String(vb), 'zh-CN');
+            else cmp = displayValue(va).localeCompare(displayValue(vb), 'zh-CN');
             return sortDir === 'asc' ? cmp : -cmp;
         });
     }
@@ -2732,7 +3041,7 @@ function renderFilterStatus() {
     el.innerHTML = `<div class="filter-status">${msg} <button class="clear-filters-btn" onclick="clearAllFilters()">清除所有筛选</button></div>`;
 }
 function clearAllFilters() {
-    activeFilters = {}; regexFilter = null; currentPage = 1;
+    activeFilters = Object.create(null); regexFilter = null; currentPage = 1;
     renderPreviewHeader(); renderPreviewBody(); renderFilterStatus(); renderPagination(); renderStats(); updateExportHint();
 }
 
@@ -2884,10 +3193,10 @@ function toggleRowSort(el) {
 
 function checkCellConflicts(oldCol, newCol) {
     const conflicts = [];
-    const display = value => String(value) + '（' + (typeof value === 'number' ? '数值' : typeof value === 'boolean' ? '布尔值' : '文本') + '）';
+    const display = value => displayValue(value) + '（' + mergedValueKind(value) + '）';
     mergedData.forEach((row, index) => {
         const oldVal = row[oldCol], newVal = row[newCol];
-        if (!isMergeBlank(oldVal) && !isMergeBlank(newVal) && oldVal !== newVal) {
+        if (!isPreviewMergeBlank(row, oldVal) && !isPreviewMergeBlank(row, newVal) && !equalMergedValues(oldVal, newVal)) {
             conflicts.push({
                 rowIndex: index + 1,
                 sourceFile: row[sourceKey],
@@ -2933,14 +3242,14 @@ function applyHeaderRename(oldCol, newCol, willMerge) {
     if (willMerge) {
         mergedData.forEach(row => {
             const oldVal = row[oldCol], newVal = row[newCol];
-            if (isMergeBlank(newVal) && !isMergeBlank(oldVal)) row[newCol] = oldVal;
+            if (isPreviewMergeBlank(row, newVal) && !isPreviewMergeBlank(row, oldVal)) row[newCol] = oldVal;
             delete row[oldCol];
         });
         
         previewCols = previewCols.filter(c => c !== oldCol);
     } else {
         mergedData.forEach(row => {
-            row[newCol] = row[oldCol];
+            Object.defineProperty(row, newCol, {value:row[oldCol], enumerable:true, writable:true, configurable:true});
             delete row[oldCol];
         });
         previewCols = previewCols.map(c => c === oldCol ? newCol : c);
@@ -2955,7 +3264,7 @@ function applyHeaderRename(oldCol, newCol, willMerge) {
     
     // 预览列的来源随合并/改名迁移；只包括实际选中参与导出的来源。
     const oldSources = colSourceMap[oldCol] || [];
-    colSourceMap[newCol] = new Set([...(willMerge ? colSourceMap[newCol] || [] : []), ...oldSources]);
+    Object.defineProperty(colSourceMap, newCol, {value:new Set([...(willMerge ? colSourceMap[newCol] || [] : []), ...oldSources]), enumerable:true, writable:true, configurable:true});
     delete colSourceMap[oldCol];
     openSourcePopover = null; currentPage = 1;
     updateRegexColumnSelect();
@@ -3125,13 +3434,13 @@ function applyDedup() {
     const seen = new Map();
     if (mode === 'first') {
         mergedData = mergedData.filter(row => {
-            const key = keyCols.map(c => String(row[c] ?? '')).join('\x00');
+            const key = JSON.stringify(keyCols.map(c => dedupCellKey(row[c])));
             if (seen.has(key)) return false;
             seen.set(key, true); return true;
         });
     } else {
         const reversed = [...mergedData].reverse().filter(row => {
-            const key = keyCols.map(c => String(row[c] ?? '')).join('\x00');
+            const key = JSON.stringify(keyCols.map(c => dedupCellKey(row[c])));
             if (seen.has(key)) return false;
             seen.set(key, true); return true;
         });
@@ -3162,7 +3471,9 @@ function applySplitColumnToRows() {
     saveSnapshot(`拆分列"${colName}"(分隔符: ${delimiter})`);
 
     const newData = [];
+    let keptTemporal = 0;
     mergedData.forEach(row => {
+        if (isTemporal(row[colName])) { keptTemporal++; newData.push({...row}); return; }
         const cellValue = row[colName] !== undefined ? String(row[colName]) : '';
         if (cellValue === '') {
             newData.push({ ...row });
@@ -3181,7 +3492,7 @@ function applySplitColumnToRows() {
     mergedData = newData;
     currentPage = 1;
     renderPreview();
-    showToast(`✂️ 拆分完成，${before} 行 → ${mergedData.length} 行`);
+    showToast(`✂️ 拆分完成，${before} 行 → ${mergedData.length} 行` + (keptTemporal ? '；保留 ' + keptTemporal + ' 个原生日期/时间值未拆分' : ''));
 }
 
 // ==================== 向上填充 ====================
@@ -3202,7 +3513,7 @@ function applyFillUp() {
         let lastVal = null; // 首行之前没有非空值
         mergedData.forEach(row => {
             const v = row[col];
-            const isEmpty = v === null || v === undefined || String(v).trim() === '';
+            const isEmpty = isPreviewMergeBlank(row, v);
             if (!isEmpty) {
                 lastVal = v;
             } else if (lastVal !== null) {
@@ -3228,19 +3539,19 @@ function buildColStatsHtml(col) {
     const total = data.length;
     if (total === 0) return `<div class="col-stats-panel"><div class="col-stats-title">📊 ${escapeHtml(col)}</div><div style="color:#aaa">暂无数据</div></div>`;
 
-    const vals = data.map(r => String(r[col] ?? '').trim());
+    const vals = data.map(r => literalCsvSources.has(r[sourceKey]) ? displayValue(r[col]) : displayValue(r[col]).trim());
     const empty = vals.filter(v => v === '').length;
     const nonEmpty = total - empty;
     const emptyRate = ((empty / total) * 100).toFixed(1);
     const fillRate = ((nonEmpty / total) * 100).toFixed(1);
 
-    const freq = {};
+    const freq = Object.create(null);
     vals.forEach(v => { if (v !== '') freq[v] = (freq[v] || 0) + 1; });
     const uniqueCount = Object.keys(freq).length;
     const top5 = Object.entries(freq).sort((a, b) => b[1] - a[1]).slice(0, 5);
 
     // 数值列判断
-    const numVals = vals.filter(v => v !== '' && !isNaN(parseFloat(v))).map(v => parseFloat(v));
+    const numVals = vals.filter((v, i) => !isTemporal(data[i][col]) && v !== '' && !isNaN(parseFloat(v))).map(v => parseFloat(v));
     const isNumeric = numVals.length > 0 && numVals.length / nonEmpty > 0.8;
 
     let html = `<div class="col-stats-panel" onclick="event.stopPropagation()">`;
@@ -3307,6 +3618,29 @@ function updateExportHint() {
 }
 
 // ==================== 下载 ====================
+function createExportSheet(rows, exportCols, includeSource, exportSource) {
+    const formats = [];
+    const exp = rows.map((r, rowIndex) => {
+        const n = Object.create(null);
+        previewCols.forEach((c, colIndex) => {
+            const value = r[c];
+            if (isTemporal(value)) {
+                n[c] = value.serial;
+                formats.push({r:rowIndex + 1, c:colIndex, z:value.format});
+            } else n[c] = value ?? '';
+        });
+        if (includeSource) n[exportSource] = r[sourceKey] ?? '';
+        return n;
+    });
+    const sheet = XLSX.utils.json_to_sheet(exp, { header: exportCols });
+    // 普通数据写入不变；只给确定的日期/时刻/时长单元格附加原格式。
+    formats.forEach(({r,c,z}) => {
+        const addr = XLSX.utils.encode_cell({r,c});
+        if (sheet[addr]) sheet[addr].z = z;
+    });
+    return sheet;
+}
+
 function downloadFile(fmt) {
     if (downloadBtn.disabled || previewSection.classList.contains('hidden')) return;
     const includeSource = document.getElementById('includeSourceCol')?.checked ?? false;
@@ -3319,7 +3653,25 @@ function downloadFile(fmt) {
     const exportSource = sourceExportName();
     if (includeSource) exportCols.push(exportSource);
 
+    // 文本CSV允许长字段，但XLSX单元格存在长度限制。先阻断不兼容导出，原CSV数据不截断。
+    if (fmt === 'xlsx' && filteredData.some(r => /\.csv$/i.test(r[sourceKey] || ''))) {
+        if (exportCols.some(c => String(c).length > 32767)) {
+            alert('CSV 导入的列名超过 Excel 单元格 32767 字符限制，请下载 CSV 保留完整文字，或有意识地修改列名。');
+            return;
+        }
+        for (let i=0; i<filteredData.length; i++) {
+            const row = filteredData[i];
+            if (!/\.csv$/i.test(row[sourceKey] || '')) continue;
+            const tooLong = previewCols.find(c => typeof row[c] === 'string' && row[c].length > 32767);
+            if (tooLong !== undefined) {
+                alert('第 ' + (i+1) + ' 条导出记录的字段“' + tooLong + '”超过 Excel 单元格 32767 字符限制。未截断任何数据，请下载 CSV 保留完整原文。');
+                return;
+            }
+        }
+    }
+
     const wb = XLSX.utils.book_new();
+    wb.Workbook = { WBProps: { date1904: false } };
 
     if (splitBySource && fmt === 'xlsx') {
         // 按来源文件分 Sheet
@@ -3330,25 +3682,13 @@ function downloadFile(fmt) {
             groups[src].push(r);
         });
         Object.entries(groups).forEach(([src, rows]) => {
-            const exp = rows.map(r => {
-                const n = {};
-                previewCols.forEach(c => { n[c] = r[c] ?? ''; });
-                if (includeSource) n[exportSource] = r[sourceKey] ?? '';
-                return n;
-            });
             // Sheet 名最长 31 字符（Excel 限制）
             let sheetName = src.replace(/[\[\]:*?\/\\]/g, '_').slice(0, 31);
-            XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exp, { header: exportCols }), sheetName);
+            XLSX.utils.book_append_sheet(wb, createExportSheet(rows, exportCols, includeSource, exportSource), sheetName);
         });
         showToast(`📑 已按 ${Object.keys(groups).length} 个来源分 Sheet 导出`);
     } else if (fmt !== 'csv') {
-        const exp = filteredData.map(r => {
-            const n = {};
-            previewCols.forEach(c => { n[c] = r[c] ?? ''; });
-            if (includeSource) n[exportSource] = r[sourceKey] ?? '';
-            return n;
-        });
-        XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(exp, { header: exportCols }), '合并数据');
+        XLSX.utils.book_append_sheet(wb, createExportSheet(filteredData, exportCols, includeSource, exportSource), '合并数据');
     }
 
     if (fmt === 'csv') {
@@ -3356,8 +3696,8 @@ function downloadFile(fmt) {
         // 自行按 CSV 标准转义，确保单元格内逗号/引号/CR/LF均不能突破字段边界。
         let protectedCount = 0;
         const serialize = value => {
-            let text = String(value ?? '');
-            if (typeof value === 'string' && /^[\s\uFEFF]*(?:[=+@\-＝＋＠－]|[\u0000-\u001f\u007f])/.test(text)) {
+            let text = displayValue(value);
+            if ((typeof value === 'string' || isTemporal(value)) && /^[\s\uFEFF]*(?:[=+@\-＝＋＠－]|[\u0000-\u001f\u007f])/.test(text)) {
                 text = "'" + text;
                 protectedCount++;
             }
@@ -3390,8 +3730,13 @@ function downloadFile(fmt) {
 function clearAll() {
     clearMappingConflict();
     sourceKey = '__source__';
+    literalCsvSources = new Set();
+    document.getElementById('csvEncoding').value = 'auto';
+    document.getElementById('csvDelimiter').value = 'auto';
+    document.getElementById('csvValueMode').value = 'raw';
+    showCsvFeedback([]);
     uploadedFiles = []; parsedData = []; columnMappings = {}; mergedData = [];
-    headerRowNumbers = {}; activeFilters = {}; previewCols = []; colSourceMap = {};
+    headerRowNumbers = {}; activeFilters = Object.create(null); previewCols = []; colSourceMap = {};
     deletedCells = {};
     cellMappings = {};
     regexFilter = null; editingHeader = null; openSourcePopover = null; openFilterDropdown = null;

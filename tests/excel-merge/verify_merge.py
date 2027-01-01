@@ -21,6 +21,8 @@ def args():
     p.add_argument('--duplicate-csv',action='store_true')
     p.add_argument('--source-name',action='store_true')
     p.add_argument('--dependency-compat',action='store_true')
+    p.add_argument('--temporal',action='store_true')
+    p.add_argument('--csv-fidelity',action='store_true')
     p.add_argument('--sheetjs-version',choices=['0.18.5','0.20.3'],default='0.20.3')
     p.add_argument('--legacy-fixture',type=Path)
     p.add_argument('--timezone',default='Asia/Shanghai')
@@ -97,7 +99,7 @@ with sync_playwright() as pw:
     browser=pw.chromium.launch(**opts)
     try:
         # 从上传到下载都只允许两个上面声明的本地拦截资源，不连接 CDN。
-        context=browser.new_context(viewport={'width':a.width,'height':847},accept_downloads=True,service_workers='block',offline=True,timezone_id=a.timezone)
+        context=browser.new_context(viewport={'width':a.width,'height':847},accept_downloads=True,service_workers='block',timezone_id=a.timezone)
         context.route('**/*',intercept);p=context.new_page();p.set_default_timeout(10000)
         if sys.platform.startswith('linux') and a.browser:
             import psutil
@@ -127,7 +129,9 @@ with sync_playwright() as pw:
         record('布尔 True/False 类型不变', [[True,'b'],[False,'b']], [safe_val(d[k]['有效']) for k in ('0007','0008')])
         with ZipFile(io.BytesIO(fixtures['a.xlsx'])) as inz:
             rawserial=float(ET.fromstring(inz.read('xl/worksheets/sheet1.xml')).find(".//{*}c[@r='D2']/{*}v").text)
-        record('日期原始序号（精确对比源文件已保存的值；不猜日期）', [rawserial,'n'],safe_val(d['0007']['日期']))
+        with ZipFile(a.out/'default.xlsx') as exported_xml:
+            raw_output=float(ET.fromstring(exported_xml.read('xl/worksheets/sheet1.xml')).find(".//{*}c[@r='D2']/{*}v").text)
+        record('原生日期恢复日期类型与格式，原1900序号没有变化', [[D.isoformat(),'d'],rawserial,'yyyy-mm-dd h:mm:ss'],[safe_val(d['0007']['日期']),raw_output,d['0007']['日期'].number_format])
         record('文本日期保持原样',['2026-12-30','s'],safe_val(d['0011']['日期']))
         record('显式空值不变为数值0/字符串null',None,ln(d['0012']['金额'].value))
         record('等号开头的文本仍是文本不为公式',['=1+1','s'],safe_val(d['0007']['字面文本']))
@@ -156,7 +160,7 @@ with sync_playwright() as pw:
         p.locator('input.filter-text-input[data-col="工号"]').fill('zzzz-no-match')
         p.locator('#downloadBtn').click();record('空筛选有易懂提示',True,'无数据可导出' in p.locator('#toastMsg').inner_text())
         p.goto(appurl);p.locator('#fileInput').set_input_files(file('legacy.csv'));p.locator('#mappingSection:not(.hidden)').wait_for();p.locator('#mergeBtn').click();p.locator('#previewSection:not(.hidden)').wait_for();download(p,'csv-to-excel.xlsx')
-        cs=wb_file('csv-to-excel.xlsx').active;record('CSV 输入继续沿用原解析与文本输出：不把无类型 CSV 擅自改为 Excel 数值', [['7','s'],['42','s'],['true','s']], [safe_val(c) for c in cs[2][:3]])
+        cs=wb_file('csv-to-excel.xlsx').active;record('CSV 默认原样文本：原编号0007、原TRUE和文本数字均保真', [['0007','s'],['42','s'],['TRUE','s']], [safe_val(c) for c in cs[2][:3]])
         for cb in p.locator('.col-checkbox').all():cb.uncheck()
         p.locator('#mergeBtn').click();record('取消全部列有明确反馈',True,'请至少选择一列' in notices)
         # 同一离线解析库生成真正 BIFF8 输入，经 UI 导入、导出为 XLSX 后，另一个库重读。
@@ -183,6 +187,12 @@ with sync_playwright() as pw:
         if a.dependency_compat:
             from dependency_compat_cases import run as dependency_compat_run
             dependency_compat_run(p,appurl,record,download,a.out,a.legacy_fixture)
+        if a.temporal:
+            from temporal_cases import run as temporal_run
+            temporal_run(p,appurl,record,download,a.out)
+        if a.csv_fidelity:
+            from csv_fidelity_cases import run as csv_fidelity_run
+            csv_fidelity_run(p,appurl,record,download,a.out)
         record('浏览器运行无异常',[],errors); record('无未预期网络请求',[],blocked)
         version=browser.version
     finally:

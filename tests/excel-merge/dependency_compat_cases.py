@@ -17,7 +17,7 @@ def run(p,url,record,download,book_dir,legacy_fixture=None):
     def xlsx(name):
         return load_workbook(book_dir/name).active
     def cell_values(s,row):
-        return [[c.value,c.data_type] for c in s[row]]
+        return [[c.value.isoformat() if isinstance(c.value,(datetime,time)) else c.value,c.data_type] for c in s[row]]
     # 标准 UTF-8 BOM、UTF-16LE BOM CSV，由Python产生，模拟中国及欧洲姓名/地点。
     csv_text='编号,名称,金额\r\n0007,"北京 Café, München",-3.5\r\n'
     for mode,csvdata in [('utf8-bom',b'\xef\xbb\xbf'+csv_text.encode('utf-8')),('utf16le-bom',b'\xff\xfe'+csv_text.encode('utf-16le'))]:
@@ -25,8 +25,8 @@ def run(p,url,record,download,book_dir,legacy_fixture=None):
         start({'name':f'{mode}.csv','mimeType':'text/csv','buffer':csvdata})
         download(p,f'{mode}.xlsx')
         s=xlsx(f'{mode}.xlsx')
-        record(f'{mode} 含中文和带重音文字的CSV列名、内容、逗号及原解析的文本数字', 
-               [[['编号','s'],['名称','s'],['金额','s']],[['7','s'],['北京 Café, München','s'],['-3.5','s']]],
+        record(f'{mode} 含中文和带重音文字的CSV列名、内容、逗号及不猜测的原样文本数字', 
+               [[['编号','s'],['名称','s'],['金额','s']],[['0007','s'],['北京 Café, München','s'],['-3.5','s']]],
                [cell_values(s,1),cell_values(s,2)])
     # BIFF8文件由旧版沙盒生成一次并通过独立xlrd验证，新版重复使用完全相同的字节。
     if legacy_fixture:
@@ -49,9 +49,9 @@ def run(p,url,record,download,book_dir,legacy_fixture=None):
     record('真实非英语BIFF8读取并导出XLSX的字段和值/类型', 
            [[['工号','s'],['地名','s'],['金额','s'],['有效','s']],[['0008','s'],['上海 café','s'],[-4.25,'n'],[False,'b']]],
            [cell_values(s,1),cell_values(s,2)])
-    # 候选04的旧约定是按源原有序号读取，不复制日期格式/换算1904基准。
+    # 候选06明确修正上一版本的日期语义：统一1900基准，留存日期时间格式。
     dates=[datetime(2026,12,30,9,30),datetime(2000,1,1,0,0),time(23,45)]
-    expected=[]
+    expected=[]; expected_serials=[]
     sources=[]
     for epoch,label in [(CALENDAR_WINDOWS_1900,'1900'),(CALENDAR_MAC_1904,'1904')]:
         w=Workbook();w.epoch=epoch;s=w.active;s.title='日期校验'
@@ -61,12 +61,17 @@ def run(p,url,record,download,book_dir,legacy_fixture=None):
         with ZipFile(io.BytesIO(raw)) as z:
             xml=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
             serials=[float(xml.find(f".//{{*}}c[@r='{col}2']/{{*}}v").text) for col in 'BCD']
-        expected.append([[label,'s'],*[ [v,'n'] for v in serials],['2026-12-30 09:30','s'],[1.25,'n']])
+        expected.append([[label,'s'],*[[v.isoformat(),'d'] for v in dates],['2026-12-30 09:30','s'],[1.25,'n']])
+        expected_serials.extend([serials[0]+(1462 if label=='1904' else 0),serials[1]+(1462 if label=='1904' else 0),serials[2]])
         name=f'epoch-{label}.xlsx'; (book_dir/'inputs'/name).write_bytes(raw);sources.append(upload(name,raw))
     start(sources);download(p,'epoch-values.xlsx')
     s=xlsx('epoch-values.xlsx')
-    record('1900和1904两个源工作簿原序号、纯时间及文字日期分别保留，不乱转换日期基准',
-           expected,[cell_values(s,2),cell_values(s,3)])
+    with ZipFile(book_dir/'epoch-values.xlsx') as z:
+        xml=ET.fromstring(z.read('xl/worksheets/sheet1.xml'))
+        got_serials=[float(xml.find(f".//{{*}}c[@r='{col}{row}']/{{*}}v").text) for row in (2,3) for col in 'BCD']
+    record('两纪元源日期归一为真实日期，时刻保持原值/格式、数值与文本仍原类型',
+           [expected,expected_serials,['yyyy-mm-dd h:mm:ss','yyyy-mm-dd h:mm:ss','h:mm:ss']*2],
+           [[cell_values(s,2),cell_values(s,3)],got_serials,[s.cell(row,col).number_format for row in (2,3) for col in (2,3,4)]])
     # 明示是否跨时区运行，证据记录浏览器实际时区。
     zone=p.evaluate("Intl.DateTimeFormat().resolvedOptions().timeZone")
     record('浏览器时区实际可核对',True,zone in ('Asia/Shanghai','UTC'))
