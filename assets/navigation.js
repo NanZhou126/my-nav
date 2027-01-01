@@ -179,6 +179,7 @@ function ghLegacyExists(){
 }
 let ghConfig=ghStoredMeta()||ghDefaultTarget();
 let ghSessionToken='',ghSessionEpoch=0,ghBusy=false;
+let ghModalEpoch=0,ghReadSerial=0,ghReadPending=0,ghCritical=null;
 let navDraft=(()=>{
   try{const x=JSON.parse(localStorage.getItem(NAV_DRAFT_KEY)||'null');
     return x&&ghValidateTarget(x.target)&&navCatalogValid(x.base)&&navCatalogValid(x.data)?{target:ghValidateTarget(x.target),base:navRemoveRetired(x.base),data:navRemoveRetired(x.data)}:null;
@@ -286,23 +287,29 @@ async function navRefreshPublic(){
 
 
 // ── 同步状态提示条 ────────────────────────────────────────────────────────────
-let _syncTimer = null;
-function showSyncStatus(type, msg) {
-  let el = document.getElementById('syncStatus');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'syncStatus';
-    el.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;padding:10px 18px;border-radius:30px;font-size:0.85rem;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,0.15);transition:opacity 0.3s;display:flex;align-items:center;gap:8px;font-family:inherit;';
-    document.body.appendChild(el);
+// Two mutually exclusive live regions per scope, present in the DOM before updates.
+let _syncTimer=null, lastStatusFocus=null;
+const statusStyle=Object.freeze({loading:{bg:'#e0f2fe',color:'#0369a1',icon:'loading'},ok:{bg:'#dcfce7',color:'#15803d',icon:'check'},warn:{bg:'#fef9c3',color:'#92400e',icon:'warning'},error:{bg:'#fee2e2',color:'#b91c1c',icon:'error'},cancel:{bg:'#e8eef0',color:'#30555a',icon:'minus'}});
+const statusKeys={sync:'',gh:''};
+function statusRegion(scope,urgent){return document.getElementById((scope==='sync'?'syncStatus':'ghStatus')+(urgent?'Urgent':'Polite'))}
+function statusClear(scope){statusKeys[scope]='';for(const urgency of [false,true]){const n=statusRegion(scope,urgency);if(n.textContent)n.textContent=''}}
+function statusDeliver(scope,type,message,urgent=false){const key=JSON.stringify([type,message,urgent]);if(statusKeys[scope]===key)return false;statusKeys[scope]=key;const other=statusRegion(scope,!urgent),target=statusRegion(scope,urgent);if(other.textContent)other.textContent='';if(target.textContent!==message)target.textContent=message;return true}
+function hideSyncStatus(explicit=false){if(explicit&&ghCritical&&statusRegion('sync',true).textContent.startsWith(ghCritical.message))ghCritical.dismissed=true;clearTimeout(_syncTimer);const box=document.getElementById('syncStatus'),dismiss=document.getElementById('syncStatusDismiss');const hadFocus=document.activeElement===dismiss;box.hidden=true;dismiss.hidden=true;statusClear('sync');if(hadFocus){const target=lastStatusFocus?.isConnected&&lastStatusFocus.getClientRects().length&&!lastStatusFocus.disabled?lastStatusFocus:document.getElementById('searchInput');target.focus({preventScroll:true})}}
+function showSyncStatus(type,msg,priority='polite') {
+  // An unverified remote write is not resolved by unrelated local feedback.
+  if(ghCritical&&!ghCritical.dismissed&&!ghModalOpen()){
+    const critical=ghCritical.message;
+    if(!msg.startsWith(critical))msg=critical+' '+msg;
+    if(navDraft&&!navDraftPersisted&&!/浏览器存储失败|尚未保存到本机/.test(msg))msg+=' 草稿也尚未保存到本机，关闭页面前请复制。';
+    type=ghCritical.type==='error'||type==='error'?'error':ghCritical.type;priority='urgent';
   }
-  const styles = { loading:{bg:'#e0f2fe',color:'#0369a1',icon:'loading'}, ok:{bg:'#dcfce7',color:'#15803d',icon:'check'}, warn:{bg:'#fef9c3',color:'#a16207',icon:'warning'}, error:{bg:'#fee2e2',color:'#dc2626',icon:'error'} };
-  const s = styles[type] || styles.ok;
-  el.style.background = s.bg; el.style.color = s.color;
-  navGraphicLabel(el,s.icon,msg);
-  el.style.opacity = '1';
-  clearTimeout(_syncTimer);
-  _syncTimer=setTimeout(()=>{el.style.opacity='0';},type==='ok'?3000:6000);
+  const s=statusStyle[type]||statusStyle.warn,el=document.getElementById('syncStatus'),visual=document.getElementById('syncStatusVisual'),dismiss=document.getElementById('syncStatusDismiss'),urgent=priority==='urgent';
+  if(!statusDeliver('sync',type,msg,urgent)&&!el.hidden)return;
+  clearTimeout(_syncTimer);el.style.background=s.bg;el.style.color=s.color;navGraphicLabel(visual,s.icon,msg);el.hidden=false;dismiss.hidden=!urgent;
+  if(!urgent&&type!=='loading')_syncTimer=setTimeout(hideSyncStatus,type==='ok'?3000:6000);
 }
+document.addEventListener('focusin',event=>{if(event.target.id!=='syncStatusDismiss')lastStatusFocus=event.target});
+document.getElementById('syncStatusDismiss').addEventListener('click',()=>hideSyncStatus(true));
 
 
 // Changes are saved exclusively as local drafts. Only the explicit Publish action requests PUT.
@@ -318,20 +325,31 @@ function save(){
   data=navRemoveRetired(data);
   if(!navDraft)navDraft={target:navClone(ghConfig),base:navClone(navBaseline),data:navClone(data)};
   else navDraft.data=navClone(data);
-  navCatalogState='draft';navDraftPersisted=navPersistDraft();if(!navDraftPersisted)showSyncStatus('error','草稿仅在当前页面，浏览器存储失败');
+  navCatalogState='draft';const wasPersisted=navDraftPersisted;navDraftPersisted=navPersistDraft();if(!navDraftPersisted)showSyncStatus('error','草稿仅在当前页面，浏览器存储失败','urgent');else if(!wasPersisted)showSyncStatus('ok','草稿已保存到本机，尚未发布。');
   updateGhBtn();return true;
 }
 function genId(){return 'id'+Date.now()+Math.floor(Math.random()*999);}
 function ghForgetSession(){
-  ghSessionToken='';ghSessionEpoch++;
+  ghSessionToken='';ghSessionEpoch++;++ghReadSerial;ghReadPending=0;
   const field=document.getElementById('ghToken');if(field)field.value='';
   updateGhBtn();
 }
-function ghUiMessage(message,type='warn'){
-  const el=document.getElementById('ghTestResult');el.style.display='block';
-  const colors=type==='ok'?['#dcfce7','#15803d']:type==='error'?['#fee2e2','#b91c1c']:['#fef9c3','#92400e'];
-  el.style.background=colors[0];el.style.color=colors[1];el.textContent=message;
+function ghUiMessage(message,type='warn',priority='polite'){
+  const el=document.getElementById('ghTestResult'),s=statusStyle[type]||statusStyle.warn,urgent=priority==='urgent';
+  if(!statusDeliver('gh',type,message,urgent)&&el.style.display==='block')return;
+  el.style.display='block';el.style.background=s.bg;el.style.color=s.color;el.textContent=message;refreshGhCriticalNote();
 }
+function ghModalOpen(){return document.getElementById('ghConfigModal').classList.contains('open')}
+function refreshGhCriticalNote(){const note=document.getElementById('ghCriticalNote');const message=ghCritical?.message||'';const shown=document.getElementById('ghTestResult');note.textContent=message;note.hidden=!message||(shown.style.display==='block'&&shown.textContent===message)}
+function resetGhFeedback(){const el=document.getElementById('ghTestResult');el.style.display='none';el.textContent='';statusClear('gh');refreshGhCriticalNote()}
+function ghCriticalOutside(){if(!ghCritical||ghCritical.dismissed)return;const extra=navDraft&&!navDraftPersisted?' 草稿也尚未保存到本机，关闭页面前请复制。':'';showSyncStatus(ghCritical.type,ghCritical.message+extra,'urgent')}
+function clearGhCritical(target){if(!ghCritical||ghCritical.target!==ghTargetKey(target))return;const old=ghCritical.message;ghCritical=null;if(statusRegion('sync',true).textContent.startsWith(old)){if(navDraft&&!navDraftPersisted)showSyncStatus('error','草稿仅在当前页面，浏览器存储失败','urgent');else hideSyncStatus()}refreshGhCriticalNote()}
+function ghPublishMessage(message,type='warn',priority='polite',target=ghConfig){if(priority==='urgent')ghCritical={message,type,target:ghTargetKey(target),dismissed:false};
+  if(ghModalOpen())ghUiMessage(message,type,priority);else if(priority==='urgent')ghCriticalOutside();else showSyncStatus(type,message,priority);
+}
+function restoreGhCritical(){if(!ghCritical)return;if(statusRegion('sync',true).textContent.startsWith(ghCritical.message)){if(navDraft&&!navDraftPersisted)showSyncStatus('error','草稿仅在当前页面，浏览器存储失败','urgent');else hideSyncStatus()}ghUiMessage(ghCritical.message,ghCritical.type,'urgent')}
+
+
 function ghFormTarget(){
   return ghValidateTarget({owner:document.getElementById('ghOwner').value.trim(),repo:document.getElementById('ghRepo').value.trim(),branch:document.getElementById('ghBranch').value.trim()||'main',path:document.getElementById('ghPath').value.trim()||'data/nav_data.json'});
 }
@@ -344,8 +362,8 @@ function ghStoreTarget(t){
 function openGhConfigModal(){
   if(!isAdmin)return;
   ghFillTarget();document.getElementById('ghToken').value='';
-  document.getElementById('ghTestResult').style.display='none';
-  updateGhBtn();openModal('ghConfigModal');
+  resetGhFeedback();
+  updateGhBtn();openModal('ghConfigModal');restoreGhCritical();
 }
 async function saveGhConfig(){
   if(!isAdmin||ghBusy)return;
@@ -370,50 +388,61 @@ async function saveGhConfig(){
 }
 async function testGhConnection(){
   if(!isAdmin||ghBusy)return;
+  const readId=++ghReadSerial,modalEpoch=ghModalEpoch,sessionEpoch=ghSessionEpoch;ghReadPending=0;
   const t=ghFormTarget(),input=document.getElementById('ghToken'),entered=input.value.trim();
   const token=entered||(t&&ghSameTarget(t,ghConfig)?ghSessionToken:'');
   if(!t||!token){ghUiMessage('填写有效仓库目标和本次 Token 后才能测试。','error');return;}
-  const result=await ghRead(t,token);
+  ghReadPending=readId;ghUiMessage('正在检查目录文件读取状态…','loading');
+  const result=await ghRead(t,token);if(ghReadPending===readId)ghReadPending=0;
+  if(readId!==ghReadSerial||modalEpoch!==ghModalEpoch||sessionEpoch!==ghSessionEpoch||!isAdmin||ghBusy||!ghModalOpen()||!ghSameTarget(t,ghFormTarget())||(input.value.trim()||ghSessionToken)!==token)return;
   if(result.kind==='ok')ghUiMessage('已验证此目录文件可读取；未测试写入权限。','ok');
   else if(result.kind==='missing')ghUiMessage('GitHub 返回 404：文件可能不存在，也可能无权读取；未写入。');
   else ghUiMessage(result.status?'GitHub 返回 HTTP '+result.status+'；未写入。':'网络或内容校验失败；未写入。','error');
 }
+for(const id of ['ghOwner','ghRepo','ghBranch','ghPath','ghToken'])document.getElementById(id).addEventListener('input',()=>{if(!ghReadPending)return;ghReadPending=0;++ghReadSerial;ghUiMessage('配置已变化，原读取结果不会采用，请重新测试。','cancel')});
 async function publishGhDraft(){
   if(!isAdmin||ghBusy)return;
   if(!navDraft){ghUiMessage('没有未发布的本机草稿。');return;}
   if(!ghSessionToken||!ghSameTarget(navDraft.target,ghConfig)){
-    ghUiMessage('请先保存当前仓库的本次 Token；草稿仍留在本机。','error');return;
+    ghUiMessage(navDraftPersisted?'请先保存当前仓库的本次 Token；草稿仍保存在本机。':'请先保存当前仓库的本次 Token；草稿仅保留在当前页面，尚未保存到本机。','error');return;
   }
-  const target=navClone(ghConfig),token=ghSessionToken,epoch=ghSessionEpoch,snapshot=navClone(navDraft);
+  const target=navClone(ghConfig),token=ghSessionToken,epoch=ghSessionEpoch,snapshot=navClone(navDraft),modalEpoch=ghModalEpoch;
+  ++ghReadSerial;ghReadPending=0;
   const where=target.owner+'/'+target.repo+' · '+target.branch+' · '+target.path;
   ghBusy=true;updateGhBtn();
+  ghUiMessage('正在核对远端目录状态…','loading');
   try{
     const remote=await ghRead(target,token);
+    // Closing before confirmation cancels this preparation, not a confirmed write.
+    if(modalEpoch!==ghModalEpoch||!ghModalOpen())return;
     if(epoch!==ghSessionEpoch||!isAdmin||!navDraft||!ghSameTarget(target,ghConfig)||!ghSameData(snapshot.data,navDraft.data)){ghUiMessage('授权或草稿已变化；取消发布。');return;}
     if(remote.kind==='error'){ghUiMessage('不能确认远端状态；草稿保留，未写入。','error');return;}
     if(remote.kind==='ok'&&!ghSameData(remote.data,snapshot.base)){ghUiMessage('远端目录已变化，不能覆盖。草稿保留；请先核对远端内容并处理差异。','error');return;}
+    if(remote.kind==='ok'&&ghSameData(remote.data,snapshot.base))clearGhCritical(target);
     // A GET 404 can also mean missing permission. Never make an automatic creation attempt.
     const action=remote.kind==='missing'?'GitHub 返回 404（可能无权读取）。仅当你确定需要创建新文件且有权限时继续：':'将本机草稿写入以下 GitHub 文件：';
-    if(!confirm(action+'\n'+where+'\n这将请求 GitHub 写入正式目录。确定吗？')){ghUiMessage('已取消，草稿仍在本机。');return;}
+    if(!confirm(action+'\n'+where+'\n这将请求 GitHub 写入正式目录。确定吗？')){ghUiMessage(navDraftPersisted?'已取消，草稿仍保存在本机。':'已取消；草稿仅保留在当前页面，尚未保存到本机。','cancel');return;}
     if(epoch!==ghSessionEpoch||!isAdmin||!navDraft||!ghSameTarget(target,ghConfig)||!ghSameData(snapshot.data,navDraft.data)){ghUiMessage('授权或草稿已变化；取消发布。');return;}
     if(JSON.stringify(snapshot.data).includes(token)){ghUiMessage('草稿中疑似含有本次凭据；为安全起见禁止发布，请移除后再试。','error');return;}
+    ghUiMessage('正在提交已确认的目录请求…','loading');
     const write=await ghWrite(target,token,snapshot.data,remote.kind==='ok'?remote.sha:null);
-    if(!write.ok){ghUiMessage(write.status?'GitHub 未确认成功（HTTP '+write.status+'）；保留草稿，请重新读取核对。':'连接中断，无法确认是否写入；保留草稿，请先核对远端。','error');return;}
-    if(epoch!==ghSessionEpoch||!isAdmin){ghUiMessage('写入请求已返回，但本次授权已结束；草稿保留，需重新核对远端。');return;}
+    if(!write.ok){ghPublishMessage(write.status?'GitHub 未确认成功（HTTP '+write.status+'）；保留草稿，请重新读取核对。':'连接中断，无法确认是否写入；保留草稿，请先核对远端。','error',!write.status||write.status>=500||write.status===408?'urgent':'polite',target);return;}
+    if(epoch!==ghSessionEpoch||!isAdmin){ghPublishMessage('写入请求已返回，但本次授权已结束；草稿保留，需重新核对远端。','warn','urgent',target);return;}
     const final=await ghRead(target,token);
+    if(epoch!==ghSessionEpoch||!isAdmin){ghPublishMessage('已收到后续核对结果，但本次授权已结束；草稿保留，需重新核对远端。','warn','urgent',target);return;}
     if(final.kind!=='ok'||final.hasRetired||!ghSameData(final.data,snapshot.data)){
-      ghUiMessage('GitHub 接受了写入请求，但尚不能核对最终文件内容；草稿仍保留，请核对后处理。');return;
+      ghPublishMessage('GitHub 接受了写入请求，但尚不能核对最终文件内容；草稿仍保留，请核对后处理。','warn','urgent',target);return;
     }
     if(!navDraft||!ghSameTarget(target,navDraft.target)||!ghSameData(navDraft.data,snapshot.data)){
-      ghUiMessage('远端内容已核对，但本机草稿又有改动；未覆盖本机。');return;
+      clearGhCritical(target);ghPublishMessage('远端内容已核对，但本机草稿又有改动；未覆盖本机。','warn','polite',target);return;
     }
-    navDraft=null;const cleared=navPersistDraft();navApplyRemote(final.data,target);
-    ghUiMessage(cleared?'GitHub 文件已写入并核对；网站是否部署成功需另查。':'GitHub 文件已核对，但本机旧草稿清理未确认；请检查浏览器存储。',cleared?'ok':'warn');
+    navDraft=null;const cleared=navPersistDraft();navApplyRemote(final.data,target);clearGhCritical(target);
+    ghPublishMessage(cleared?'GitHub 文件已写入并核对；网站是否部署成功需另查。':'GitHub 文件已核对，但本机旧草稿清理未确认；请检查浏览器存储。',cleared?'ok':'warn',cleared?'polite':'urgent',target);
   }finally{ghBusy=false;updateGhBtn();}
 }
 async function discardGhDraft(){
   if(!isAdmin||ghBusy||!navDraft)return;
-  if(!confirm('确定放弃本机尚未发布的目录草稿？不会修改 GitHub。'))return;
+  if(!confirm('确定放弃本机尚未发布的目录草稿？不会修改 GitHub。')){ghUiMessage(navDraftPersisted?'已取消放弃草稿；草稿仍保存在本机。':'已取消放弃草稿；草稿仅保留在当前页面，尚未保存到本机。','cancel');return;}
   const old=navDraft;navDraft=null;
   if(!navPersistDraft()){navDraft=old;ghUiMessage('无法清理浏览器草稿；未放弃，也未修改远端。','error');return;}
   data=navClone(old.base);navBaseline=navClone(data);navCatalogState='cached';selectCat(currentCat);
@@ -453,9 +482,9 @@ function updateGhBtn(){
   const legacy=ghLegacyExists();
   document.getElementById('legacyNotice').hidden=!legacy;
   document.getElementById('ghLegacyNotice').hidden=!legacy;
-  document.getElementById('ghSessionInfo').textContent=(ghSessionToken?'本次页面已暂存授权凭据（未验证写权限）':'未提供本次 Token，仅可保存本机草稿')+(navDraft?' · 存在未发布草稿':'');
-  document.getElementById('ghPublishBtn').disabled=ghBusy||!navDraft||!ghSessionToken;
-  document.getElementById('ghDiscardBtn').disabled=ghBusy||!navDraft;
+  const sessionInfo=document.getElementById('ghSessionInfo'),sessionText=(ghSessionToken?'本次页面已暂存授权凭据（未验证写权限）':'未提供本次 Token，仅可保存本机草稿')+(navDraft?' · 存在未发布草稿':'');if(sessionInfo.textContent!==sessionText)sessionInfo.textContent=sessionText;
+  for(const [id,available] of [['ghPublishBtn',!!navDraft&&!!ghSessionToken],['ghDiscardBtn',!!navDraft]]){const control=document.getElementById(id),hadFocus=document.activeElement===control;control.disabled=!available;control.setAttribute('aria-disabled',String(ghBusy||!available));if(!available&&hadFocus&&ghModalOpen())document.querySelector('#ghConfigModal .modal-btns .btn-cancel').focus({preventScroll:true})}
+
 }
 window.addEventListener('pagehide',ghForgetSession);
 
@@ -964,7 +993,7 @@ function openModal(id) {
 }
 function closeModal(id) {
   const box=document.getElementById(id),opener=navModalOpener.get(box);box.classList.remove('open');
-  if(id==='ghConfigModal')document.getElementById('ghToken').value='';
+  if(id==='ghConfigModal'){++ghModalEpoch;++ghReadSerial;ghReadPending=0;document.getElementById('ghToken').value='';resetGhFeedback();ghCriticalOutside();}
   if(id==='adminModal')document.getElementById('adminPwdInput').value='';
   if(opener&&opener.isConnected&&opener.offsetWidth)opener.focus({preventScroll:true});
   else document.getElementById('searchInput').focus({preventScroll:true});
