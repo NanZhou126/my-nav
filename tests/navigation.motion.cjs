@@ -70,15 +70,36 @@ async function main(){
      const x=await context(width,reduce),{page,pick,status}=x;
      const c={width,reduce,checks:[],samples:[],passed:false};report.checks.push(c);
      try{
-       await status('共 7 个工具');assert.equal(await page.locator('#cardsGrid a.tool-card').count(),7);assert.equal(await page.locator('.feature-tile a').count(),1);
+       // Observe real painted frames: some Windows headless Edge sessions defer compositor-only
+       // transforms when nothing consumes frames. Checking styles alone can miss all intermediates.
+       const observer=await x.c.newCDPSession(page);
+       observer.on('Page.screencastFrame',e=>observer.send('Page.screencastFrameAck',{sessionId:e.sessionId}).catch(()=>{}));
+       await observer.send('Page.startScreencast',{format:'jpeg',quality:40,maxWidth:640,maxHeight:400,everyNthFrame:2});
+       await status('共 7 个工具');assert.equal(await page.locator('#cardsGrid a.tool-card').count(),7);assert.equal(await page.locator('a.tool-card[href="https://arena.yhtools.top/"]').count(),1);
        const ready=page.locator('#cardsGrid .tool-tile').first();
        let entry=await ready.evaluate(el=>({animation:getComputedStyle(el).animationName,transition:getComputedStyle(el).transitionDuration}));
        c.entry=entry;assert.equal(entry.animation,reduce?'none':'result-in');
        if(!x.mobile){
-         await pick(file);const a=await readIndicator(page);await sleep(75);const b=await readIndicator(page);await sleep(220);const end=await readIndicator(page);
-         c.samples.push({start:a,intermediate:b,settled:end});
-         if(reduce){assert.ok(Math.abs(a.y-a.target)<2&&a.animations.length===0);}
-         else{assert.ok(a.animations.includes('CSSTransition')||b.animations.includes('CSSTransition'),'actual selection motion missing');assert.ok(Math.abs(a.y-end.y)>2||Math.abs(b.y-end.y)>2,'no intermediate selection location');}
+         // Arm a frame sampler before actual input. Do not infer motion from three
+         // wall-clock sleeps on an occluded headless browser or miss a fast first frame.
+         await page.bringToFront();
+         await page.waitForFunction(()=>document.querySelector('#railIndicator').getAnimations().length===0);
+         await page.evaluate(()=>{
+           const el=document.querySelector('#railIndicator');let data=[];
+           document.addEventListener('click',()=>{const t=performance.now();window.__navRailFrames=data;
+             function read(){const list=document.querySelector('#catList'),row=list.querySelector('.cat-row.is-current'),b=list.getBoundingClientRect();
+               data.push({t:Math.round(performance.now()-t),y:el.getBoundingClientRect().top-b.top,target:row.getBoundingClientRect().top-b.top,active:el.getAnimations().length});
+               if(performance.now()-t<1100)requestAnimationFrame(read);else window.__navRailDone=true}
+             read();
+           },{once:true,capture:true});
+         });
+         const origin=await readIndicator(page);await pick(file);
+         await page.waitForFunction(()=>window.__navRailDone===true,{},{timeout:3200});
+         const frames=await page.evaluate(()=>window.__navRailFrames);
+         const end=await readIndicator(page), intermediates=frames.filter(f=>f.y>Math.min(origin.y,end.target)+.2&&f.y<Math.max(origin.y,end.target)-.2);
+         c.samples.push({origin,frames,settled:end});
+         if(reduce){assert.ok(frames.slice(1).every(f=>Math.abs(f.y-f.target)<2&&f.active===0),'reduced selection changed gradually');}
+         else{assert.ok(frames.some(f=>f.active>0),'actual transition missing');assert.ok(intermediates.length>0,'no painted intermediate selection location');}
          assert.ok(Math.abs(end.y-end.target)<2,'selection indicator did not settle on selected row');
        }
        for(let i=0;i<10;i++){const id=i%2?web:ai;await pick(id);assert.equal(await page.locator('#cardsGrid a.tool-card').count(),id===ai?1:3);if(!x.mobile)assert.equal(await page.locator('#catList [aria-current=true]').getAttribute('data-cat'),id);}
@@ -87,14 +108,14 @@ async function main(){
        c.checks.push('ten rapid category reversals update immediately and last selection wins');
        await page.locator('#searchInput').fill('智弈');await status('1 个匹配结果');await pick(file);await page.getByRole('heading',{name:'没有找到匹配的工具'}).waitFor();await page.getByRole('button',{name:'在全部工具中查看 1 个结果'}).click();await status('1 个匹配结果');assert.equal(await page.locator('#searchInput').inputValue(),'智弈');await page.locator('#clearSearch').click();await status('共 7 个工具');c.checks.push('search / cross category / recover / clear retain correct data');
        if(!x.mobile){
-          await sleep(350);const tile=page.locator('.tool-tile:not(.feature-tile)').first();await tile.hover();await sleep(220);const hover=await tr(tile);c.hover=hover;if(reduce)assert.equal(hover.y,0);else assert.ok(hover.y< -2.0,'hover did not lift actual card');
+          await sleep(350);const tile=page.locator('.tool-tile').first();await tile.hover();await sleep(220);const hover=await tr(tile),icon=await tr(tile.locator('.card-icon'));c.hover={hover,icon};assert.equal(hover.y,0,'hover must not move hit target');if(reduce)assert.equal(icon.s,1);else assert.ok(icon.s>1.04,'hover feedback should stay in the icon');
           const card=tile.locator('.tool-card');await card.hover();await page.mouse.down();await sleep(120);const press=await tr(card);c.press=press;if(reduce)assert.equal(press.s,1);else assert.ok(press.s<.99,'desktop press feedback missing');
           await page.mouse.move(50,60);await page.mouse.up();
           const resizer=page.getByRole('separator',{name:'分类栏宽度'});await resizer.focus();await resizer.press('End');assert.equal(await resizer.getAttribute('aria-valuenow'),'480');const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);assert.ok(overflow<=1);await resizer.press('Home');assert.equal(await resizer.getAttribute('aria-valuenow'),'140');
           await resizer.press('/');assert.ok(await page.locator('#searchInput').evaluate(e=>e===document.activeElement));await page.locator('#searchInput').fill('测试');await page.locator('#searchInput').press('Escape');assert.equal(await page.locator('#searchInput').inputValue(),'');
           c.checks.push('actual hover & press, resize at extremes, slash / Esc keyboard retained');
        }else{
-          await sleep(330);const card=page.locator('.feature-tile .tool-card');const rect=await card.boundingBox();const cdp=await x.c.newCDPSession(page);
+          await sleep(330);const card=page.locator('a.tool-card[href="https://arena.yhtools.top/"]');await card.scrollIntoViewIfNeeded();const rect=await card.boundingBox();const cdp=await x.c.newCDPSession(page);
           await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+30)}]});
           await sleep(160);const press=await tr(card);c.touchPress=press;
           await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
@@ -128,7 +149,7 @@ async function main(){
          await act(3940,'switch 文件处理, keep search',()=>pick(file));
          await act(4820,'broaden search',()=>page.getByRole('button',{name:'在全部工具中查看 1 个结果'}).click());
          await act(5800,'clear search',()=>page.locator('#clearSearch').click());
-         if(!mobile)await act(6750,'hover actual featured card',()=>page.locator('.feature-tile').hover());
+         if(!mobile)await act(6750,'hover equal-size Arena tile',()=>page.locator('a.tool-card[href="https://arena.yhtools.top/"]').hover());
          else await act(6750,'select AI on mobile',()=>pick(ai));
          await act(7660,'return all tools',()=>pick('all'));
          await sleep(900);recording=false;await cdp.send('Page.stopScreencast');

@@ -654,18 +654,15 @@ function navCardIcon(t) {
    el.style.background=t.color;const c=t.color.slice(1).match(/../g).map(x=>parseInt(x,16)/255);const luminance=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);el.style.color=luminance>.179?'#172d32':'#ffffff';
  }return el;
 }
-function navIsFeature(t) { return t.id==='zhiyi-private-pilot'&&t.url==='https://arena.yhtools.top/'; }
-function navMakeCard(t,map,titleLevel,featured=false) {
-  const info=navInfo(t),tile=navEl('article','tool-tile'+(featured?' feature-tile':'')),card=navEl(info.dest?'a':'div','tool-card');
+function navMakeCard(t,map,titleLevel) {
+  const info=navInfo(t),tile=navEl('article','tool-tile'),card=navEl(info.dest?'a':'div','tool-card');
   if(info.dest){card.setAttribute('href',t.url);card.target='_blank';card.rel='noopener noreferrer';}
   const icon=navCardIcon(t);
-  if(featured){const art=navEl('span','feature-art');art.setAttribute('aria-hidden','true');const mark=navEl('i','feature-chip');mark.append(navGraphic('arena'));art.append(navEl('i','feature-ring ring-one'),navEl('i','feature-ring ring-two'),mark);card.append(art);}
   const body=navEl('div','card-body'),name=navEl(titleLevel,'card-name',t.name),parent=map.get(t.cat);
   const where=info.local&&parent?info.destination+' · '+parent.name:info.local?info.destination:info.dest?'外部网址 · '+info.destination:info.destination;
   body.append(name,navEl('span','card-destination',where));
   const arrow=navEl('span','card-arrow');arrow.setAttribute('aria-hidden','true');arrow.append(navGraphic(info.dest?'external':'minus'));card.append(icon,body,arrow);
   if(info.note)card.append(navEl('p','card-desc',info.note));
-  if(featured){const cta=navEl('span','feature-cta','进入智弈');cta.append(navGraphic('external'));card.append(cta);}
   const hint=navEl('span','sr-only',info.dest?'在新标签页打开':'');card.append(hint);
   tile.append(card);
   const tools=navEl('div','card-actions');
@@ -695,13 +692,12 @@ function renderCards(tools,map,query,allMatches) {
     tools.forEach(t=>{const root=navTrail(t.cat,map)[0],k=root?root.id:null;
       if(!groups.has(k))groups.set(k,{name:root?root.name:'未分类',items:[]});groups.get(k).items.push(t);});
   }else groups.set(null,{name:'',items:tools});
-  const populated=[...groups.values()].filter(g=>g.items.length),feature=grouped?populated.find(g=>g.items.length===1&&navIsFeature(g.items[0])):null;
-  // A single real Arena entry is featured on overview only. No duplicate links, fake metrics or record reordering.
-  if(feature){grid.dataset.layout=populated.length===3?'featured':'standard';populated.splice(populated.indexOf(feature),1);populated.unshift(feature);}
+  // Read order follows the actual catalog. Each record gets exactly one equal-weight tile.
+  const populated=[...groups.values()].filter(g=>g.items.length);
   populated.forEach((g,index)=>{
-    const special=g===feature,section=navEl(grouped?'section':'div','tool-group'+(special?' feature-group':''));section.dataset.groupKind=special?'feature':'regular';
+    const section=navEl(grouped?'section':'div','tool-group');
     if(grouped){const h=navEl('h2','group-title',g.name);h.append(navEl('span','group-count',g.items.length+' 项'));section.append(h);}
-    const cards=navEl('div','tool-grid');g.items.forEach((t,i)=>{const tile=navMakeCard(t,map,grouped?'h3':'h2',special);tile.style.setProperty('--enter-step',String(Math.min(index*2+i,6)));cards.append(tile);});section.append(cards);f.append(section);
+    const cards=navEl('div','tool-grid');g.items.forEach((t,i)=>{const tile=navMakeCard(t,map,grouped?'h3':'h2');tile.style.setProperty('--enter-step',String(Math.min(index*2+i,6)));cards.append(tile);});section.append(cards);f.append(section);
   });
   grid.replaceChildren(f);
 }

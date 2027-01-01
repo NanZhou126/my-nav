@@ -144,12 +144,12 @@ async function run(){
         const v=await page.evaluate(()=>{
           const h=document.querySelector('.command-deck'),base=h.getBoundingClientRect();
           const bounds=el=>{const r=el.getBoundingClientRect();return {top:r.top-base.top,bottom:r.bottom-base.top};};
-          return {scrollTop:h.scrollTop,scrollLeft:h.scrollLeft,scrollHeight:h.scrollHeight,clientHeight:h.clientHeight,height:base.height,kicker:bounds(h.querySelector('.eyebrow')),title:bounds(h.querySelector('h1')),search:bounds(h.querySelector('.search-box'))};
+          return {scrollTop:h.scrollTop,scrollLeft:h.scrollLeft,scrollHeight:h.scrollHeight,clientHeight:h.clientHeight,height:base.height,title:bounds(h.querySelector('h1')),search:bounds(h.querySelector('.search-box'))};
         });
         (result.heroSamples??=[]).push({...v,stage});
         assert.equal(v.scrollTop,0,'search hero must not scroll internally: '+JSON.stringify(v));
         assert.equal(v.scrollLeft,0,'search hero must not scroll sideways: '+JSON.stringify(v));
-        assert.ok((mobile||v.kicker.top>=5)&&v.title.top>=5&&v.title.bottom<=v.height-3&&v.search.bottom<=v.height-3,'search hero text or controls clipped: '+JSON.stringify(v));
+        assert.ok(v.title.top>=5&&v.title.bottom<=v.height-3&&v.search.bottom<=v.height-3,'search hero text or controls clipped: '+JSON.stringify(v));
       };
       assert.ok(await search.evaluate(e=>e===document.activeElement),'returning to all tools must focus search');
       await sample('recover-all');
@@ -189,7 +189,7 @@ async function run(){
       result.geometry=geometry;
       assert.ok(geometry.overflow<=1,JSON.stringify(geometry));assert.deepEqual(geometry.clipped,[]);assert.ok(geometry.visibleFirst<510);
       assert.equal(await page.locator('#syncStatus').isVisible(),false,'ordinary directory load must not obscure tool cards with a redundant toast');
-      if(width===1024||width===1440){const firstGroup=page.locator('section.tool-group:not(.feature-group) .tool-grid').first();const layout=await firstGroup.evaluate(el=>({width:el.getBoundingClientRect().width,lastRight:el.lastElementChild.getBoundingClientRect().right-el.getBoundingClientRect().left,rows:new Set([...el.children].map(c=>c.getBoundingClientRect().top)).size}));assert.ok(layout.width-layout.lastRight<3&&layout.rows===1,'three actual overview cards must fit a single row without empty reserved columns at common desktop widths');result.groupLayout=layout;}
+      if(width===1024||width===1440){const firstGroup=page.locator('section.tool-group .tool-grid').first();const layout=await firstGroup.evaluate(el=>({width:el.getBoundingClientRect().width,lastRight:el.lastElementChild.getBoundingClientRect().right-el.getBoundingClientRect().left,rows:new Set([...el.children].map(c=>c.getBoundingClientRect().top)).size}));assert.ok(layout.width-layout.lastRight<3&&layout.rows===1,'three actual overview cards must fit a single row without empty reserved columns at common desktop widths');result.groupLayout=layout;}
     });
     await step('normalized query and Escape restore the complete list',async()=>{
       await search.fill('ＥＸＣＥＬ 合并');await expectLinks([catalog.tools.find(t=>t.name==='EXCEL合并工具').url]);

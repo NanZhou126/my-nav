@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20aria-hidden%3D%22true%22%20focusable%3D%22false%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2212%22%20fill%3D%22%23163a3c%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23e9fff7%22%20stroke-width%3D%222.4%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%2210%22%20y%3D%2210%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%2222%22%20y%3D%2210%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%20fill%3D%22%239de4c8%22%20stroke%3D%22%239de4c8%22%2F%3E%3Crect%20x%3D%2210%22%20y%3D%2222%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"> 
 <title> 工具导航 </title>
-<link rel="stylesheet" href="./assets/navigation.css?v=90bed11b8ee6">
+<link rel="stylesheet" href="./assets/navigation.css?v=1361a926f332">
 </head>
 <body>
 
@@ -22,16 +22,16 @@
     <button class="add-cat-btn" onclick="openAddCatModal()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增分类</span></button></aside>
   <div class="resizer" id="resizer" role="separator" aria-label="分类栏宽度" aria-orientation="vertical" aria-valuemin="140" aria-valuemax="480" aria-valuenow="232" title="拖动或按左右方向键调整分类栏宽度" tabindex="0"></div>
   <main id="mainArea" tabindex="-1"><div class="workspace">
-    <section class="command-deck" aria-label="工具工作台搜索"><div class="deck-art" aria-hidden="true"><div class="deck-orbit"><i></i><i></i><i></i></div></div>
-    <div class="section-header"><div><p class="eyebrow" aria-hidden="true"><span class="deck-dot"></span> 工具搜索</p><h1><span id="sectionIcon" hidden></span><span id="sectionTitle">全部工具</span></h1></div>
+    <section class="command-deck" aria-label="工具工作台搜索">
+    <div class="section-header"><h1><span id="sectionIcon" hidden></span><span id="sectionTitle" class="current-title">全部工具</span><span class="mobile-title">查找工具</span></h1>
+      <div class="mobile-filter"><label class="sr-only" for="mobileCategory">按分类筛选工具</label><select id="mobileCategory" aria-controls="cardsGrid"></select></div>
       <button class="add-tool-btn" onclick="openAddToolModal()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>添加工具</span></button></div>
-    <p class="intro">找到工具，即刻开始。</p>
     <div class="controls"><div class="search-box" role="search" aria-label="查找工具">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
-      <label class="sr-only" for="searchInput">搜索工具</label><input type="text" inputmode="search" autocomplete="off" id="searchInput" placeholder="搜索名称或用途" aria-controls="cardsGrid" oninput="handleSearch()">
+      <label class="sr-only" for="searchInput">搜索工具</label><input type="text" inputmode="search" autocomplete="off" name="q" aria-keyshortcuts="/" id="searchInput" placeholder="搜索名称或用途" aria-controls="cardsGrid" oninput="handleSearch()">
       <button type="button" id="clearSearch" aria-label="清除搜索" hidden>清除</button><kbd class="shortcut" aria-hidden="true">/</kbd>
     </div>
-    <div class="mobile-filter"><label class="sr-only" for="mobileCategory">按分类筛选工具</label><select id="mobileCategory" aria-controls="cardsGrid"></select></div></div></section>
+    </div></section>
     <p id="legacyNotice" class="legacy-notice" hidden>检测到旧版浏览器配置。新版不会复用旧凭据；如需维护目录，请在管理 → GitHub 中迁移并清理旧配置。</p>
     <div class="mobile-actions"><button class="soft-button" onclick="openAddCatModal()">新增分类</button><button class="soft-button" id="mobileEditCategory" hidden>编辑当前分类</button><button class="soft-button" id="mobileDeleteCategory" hidden>删除当前分类</button></div>
     <div class="catalog-meta"><span class="catalog-label" aria-hidden="true">工具目录</span><p id="resultStatus" role="status" aria-live="polite" aria-atomic="true"></p></div><div class="tool-groups" id="cardsGrid" data-state="loading"></div>
@@ -174,6 +174,6 @@
 <div id="syncStatus" hidden><div id="syncStatusVisual" aria-hidden="true"></div><button id="syncStatusDismiss" type="button" hidden aria-label="关闭状态提示">关闭</button></div>
 <div id="syncStatusPolite" class="sr-only" role="status" aria-atomic="true"></div>
 <div id="syncStatusUrgent" class="sr-only" role="alert" aria-atomic="true"></div>
-<script src="./assets/navigation.js?v=9968795038d3"></script>
+<script src="./assets/navigation.js?v=8e375620a5c8"></script>
 </body>
 </html>
