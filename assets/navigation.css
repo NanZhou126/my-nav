@@ -39,7 +39,9 @@ aside :focus-visible{outline-color:#a4f0d7}
 .resizer{position:fixed;top:var(--header-h);bottom:0;left:var(--sidebar-w);width:var(--resizer-w);cursor:col-resize;z-index:110;touch-action:none}.resizer:hover,.resizer.dragging,.resizer:focus-visible{background:#86bdac}
 main{margin-left:calc(var(--sidebar-w) + var(--resizer-w));padding:clamp(20px,2.25vw,34px) clamp(18px,2.6vw,42px) 28px;min-width:0}
 .workspace{max-width:1260px;margin:0 auto;container-type:inline-size;container-name:workspace}
-.command-deck{position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(circle at 90% 15%,#365f5b 0%,transparent 55%),linear-gradient(118deg,#173b3d 0%,#224a47 63%,#355854 100%);color:#f5fff9;border:1px solid #315956;border-radius:24px;padding:23px 26px 26px;box-shadow:0 16px 38px rgba(27,58,51,.13)}
+.command-deck{position:relative;isolation:isolate;background:radial-gradient(circle at 90% 15%,#365f5b 0%,transparent 55%),linear-gradient(118deg,#173b3d 0%,#224a47 63%,#355854 100%);color:#f5fff9;border:1px solid #315956;border-radius:24px;padding:23px 26px 26px;box-shadow:0 16px 38px rgba(27,58,51,.13)}
+/* Only the non-interactive art may be clipped; the controls must never become an inner scroll area. */
+.deck-art{pointer-events:none;position:absolute;inset:0;overflow:hidden;border-radius:inherit;z-index:-1}
 .deck-orbit{pointer-events:none;position:absolute;right:-48px;top:-104px;width:345px;height:345px;z-index:-1;opacity:.5;transform:rotate(-25deg)}
 .deck-orbit i{position:absolute;border:1px solid #87baa7;border-radius:42%;inset:12%;transform:rotate(12deg)}
 .deck-orbit i:nth-child(2){inset:25%;border-color:#b1e6cd}.deck-orbit i:nth-child(3){inset:39%;background:rgba(168,237,212,.12)}

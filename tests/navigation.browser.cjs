@@ -11,7 +11,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),assert=require('n
 const {createHash}=require('node:crypto');
 const ROOT=path.resolve(process.env.NAV_ROOT||path.join(__dirname,'..'));
 const HOME='https://nav.test/',ORIGIN=new URL(HOME).origin,DATA='/data/nav_data.json';
-const WIDTHS=[320,390,768,1024,1440];
+const WIDTHS=[320,390,768,1024,1363,1440];
 const snapshots=new Set((process.env.NAV_SCREENSHOTS||'').split(',').filter(Boolean).map(Number));
 const report={schema:1,fixture:'frozen candidate; all page HTTP requests fulfilled/aborted in memory',chromiumSandbox:true,offlineContexts:true,realExternalVisits:false,realWrites:false,viewportWidths:WIDTHS,sha256:{},cases:[],passed:false};
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -75,7 +75,7 @@ async function run(){
    let context,releaseData;const gate=new Promise(r=>releaseData=r);
    const step=async(name,fn)=>{result.lastStep=name;await fn();result.checks.push(name);};
    try{
-    context=await browser.newContext({viewport:{width,height:mobile?844:900},locale:'zh-CN',hasTouch:mobile,deviceScaleFactor:1,serviceWorkers:'block',reducedMotion:'reduce',offline:true,acceptDownloads:false});
+    context=await browser.newContext({viewport:{width,height:width===1363?936:mobile?844:900},locale:'zh-CN',hasTouch:mobile,deviceScaleFactor:1,serviceWorkers:'block',reducedMotion:'reduce',offline:true,acceptDownloads:false});
     context.setDefaultTimeout(7500);context.setDefaultNavigationTimeout(10000);
     context.on('page',p=>p.on('pageerror',e=>result.pageErrors.push(String(e.message||e))));
     // Route the entire context BEFORE opening any tab. Puppeteer/Playwright page-local routing
@@ -138,6 +138,34 @@ async function run(){
     await step('cross-category empty search has a one-click recovery',async()=>{
       await pick(fileRoot.id);await page.getByRole('heading',{name:'没有找到匹配的工具'}).waitFor();
       await page.getByRole('button',{name:'在全部工具中搜索'}).click();assert.equal(await search.inputValue(),'智弈');await expectLinks([arena.url]);
+    });
+    await step('search recovery and browser scroll-to-focus never scroll the hero internally',async()=>{
+      const sample=async stage=>{
+        const v=await page.evaluate(()=>{
+          const h=document.querySelector('.command-deck'),base=h.getBoundingClientRect();
+          const bounds=el=>{const r=el.getBoundingClientRect();return {top:r.top-base.top,bottom:r.bottom-base.top};};
+          return {scrollTop:h.scrollTop,scrollLeft:h.scrollLeft,scrollHeight:h.scrollHeight,clientHeight:h.clientHeight,height:base.height,kicker:bounds(h.querySelector('.eyebrow')),title:bounds(h.querySelector('h1')),search:bounds(h.querySelector('.search-box'))};
+        });
+        (result.heroSamples??=[]).push({...v,stage});
+        assert.equal(v.scrollTop,0,'search hero must not scroll internally: '+JSON.stringify(v));
+        assert.equal(v.scrollLeft,0,'search hero must not scroll sideways: '+JSON.stringify(v));
+        assert.ok(v.kicker.top>=5&&v.title.top>=5&&v.title.bottom<=v.height-3&&v.search.bottom<=v.height-3,'search hero text or controls clipped: '+JSON.stringify(v));
+      };
+      assert.ok(await search.evaluate(e=>e===document.activeElement),'returning to all tools must focus search');
+      await sample('recover-all');
+      // A real browser's scroll-to-focus / automation may center the control. Only the document may scroll,
+      // never the decorative clipped hero; reproduce the browser operation, not an arbitrary scrollTop assignment.
+      await search.evaluate(e=>e.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'}));
+      await sample('browser-center-focus');
+      await search.press('Escape');await expectLinks(catalog.tools.map(t=>t.url));
+      await sample('escape');
+      await page.locator('header .brand').click();await sample('blur');
+      if(width<=390){
+        await cards.last().evaluate(e=>e.scrollIntoView({block:'end',inline:'nearest',behavior:'instant'}));
+        assert.ok(await page.evaluate(()=>window.scrollY>0),'mobile document must remain scrollable');
+        await page.evaluate(()=>window.scrollTo(0,0));await sample('mobile-page-scroll');
+      }
+      await search.fill('智弈');await expectLinks([arena.url]);await sample('new-search');
     });
     await step('private Arena link opens only the simulated destination',async()=>{await testDestination(arena);});
     await step('clear query, validate all seven exact hrefs and native links',async()=>{
