@@ -5,35 +5,36 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧰</text></svg>"> 
 <title> 工具导航 </title>
-<link rel="stylesheet" href="./assets/navigation.css?v=5a83c77148c6">
+<link rel="stylesheet" href="./assets/navigation.css?v=9744c60d9ec9">
 </head>
 <body>
 
 <a class="skip-link" href="#mainArea">跳到工具目录</a>
 <header>
-  <div class="brand"><svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="#264ba4"/><g fill="currentColor"><rect x="7" y="7" width="7" height="7" rx="1.5"/><rect x="7" y="18" width="7" height="7" rx="1.5"/><rect x="18" y="18" width="7" height="7" rx="1.5"/></g><path d="M17 8h7v7m0-7-7 7" fill="none" stroke="#bce6ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>工具导航</div>
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><rect width="40" height="40" rx="13" fill="#163a3c"/><path d="M11 12l9 10 9-10M20 22v8" fill="none" stroke="#e9fff7" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30" cy="10" r="3" fill="#9de4c8"/></svg><span class="brand-text"><strong>YH 工具工作台</strong><small>PERSONAL WORKSPACE</small></span></div>
   <div class="header-right">
     <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdminMode()">⚙️ 管理</button>
     <button class="admin-toggle-btn" id="ghConfigBtn" onclick="openGhConfigModal()" title="GitHub 数据库配置（未配置）" style="display:none">🔗 GitHub</button>
   </div>
 </header>
 <div class="layout">
-  <aside id="sidebar" aria-label="工具分类"><nav aria-label="按分类浏览"><p class="cat-label">分类目录</p><div id="catList"></div></nav>
+  <aside id="sidebar" aria-label="工具分类"><nav aria-label="按分类浏览"><p class="cat-label">工具空间 <span aria-hidden="true">/ SPACE</span></p><div class="category-rail"><span id="railIndicator" class="rail-indicator" aria-hidden="true"></span><div id="catList"></div></div></nav>
     <button class="add-cat-btn" onclick="openAddCatModal()">＋ 新增分类</button></aside>
   <div class="resizer" id="resizer" role="separator" aria-label="分类栏宽度" aria-orientation="vertical" aria-valuemin="140" aria-valuemax="480" aria-valuenow="232" title="拖动或按左右方向键调整分类栏宽度" tabindex="0"></div>
   <main id="mainArea" tabindex="-1"><div class="workspace">
-    <div class="section-header"><div><p class="eyebrow" aria-hidden="true">工作台 / 目录</p><h1><span id="sectionIcon" hidden></span><span id="sectionTitle">全部工具</span></h1></div>
+    <section class="command-deck" aria-label="工具工作台搜索"><div class="deck-orbit" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="section-header"><div><p class="eyebrow" aria-hidden="true"><span class="deck-dot"></span> 工作台 / TOOL LAUNCHER</p><h1><span id="sectionIcon" hidden></span><span id="sectionTitle">全部工具</span></h1></div>
       <button class="add-tool-btn" onclick="openAddToolModal()">＋ 添加工具</button></div>
-    <p class="intro">按分类浏览，或输入名称、用途查找工具。</p>
-    <p id="legacyNotice" class="legacy-notice" hidden>检测到旧版浏览器配置。新版不会复用旧凭据；如需维护目录，请在管理 → GitHub 中迁移并清理旧配置。</p>
+    <p class="intro">找到工具，即刻开始。</p>
     <div class="controls"><div class="search-box" role="search" aria-label="查找工具">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
       <label class="sr-only" for="searchInput">搜索工具</label><input type="text" inputmode="search" autocomplete="off" id="searchInput" placeholder="搜索名称或用途" aria-controls="cardsGrid" oninput="handleSearch()">
       <button type="button" id="clearSearch" aria-label="清除搜索" hidden>清除</button><kbd class="shortcut" aria-hidden="true">/</kbd>
     </div>
-    <div class="mobile-filter"><label class="sr-only" for="mobileCategory">按分类筛选工具</label><select id="mobileCategory" aria-controls="cardsGrid"></select></div></div>
+    <div class="mobile-filter"><label class="sr-only" for="mobileCategory">按分类筛选工具</label><select id="mobileCategory" aria-controls="cardsGrid"></select></div></div></section>
+    <p id="legacyNotice" class="legacy-notice" hidden>检测到旧版浏览器配置。新版不会复用旧凭据；如需维护目录，请在管理 → GitHub 中迁移并清理旧配置。</p>
     <div class="mobile-actions"><button class="soft-button" onclick="openAddCatModal()">新增分类</button><button class="soft-button" id="mobileEditCategory" hidden>编辑当前分类</button><button class="soft-button" id="mobileDeleteCategory" hidden>删除当前分类</button></div>
-    <p id="resultStatus" role="status" aria-live="polite" aria-atomic="true"></p><div class="tool-groups" id="cardsGrid"></div>
+    <div class="catalog-meta"><span class="catalog-label" aria-hidden="true">工具目录</span><p id="resultStatus" role="status" aria-live="polite" aria-atomic="true"></p></div><div class="tool-groups" id="cardsGrid" data-state="loading"></div>
   </div></main>
 </div>
 
@@ -166,6 +167,6 @@
   </div>
 </div>
 
-<script src="./assets/navigation.js?v=c9e103afae0c"></script>
+<script src="./assets/navigation.js?v=b2bc130dc0c3"></script>
 </body>
 </html>

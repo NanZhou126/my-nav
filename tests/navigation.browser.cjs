@@ -161,7 +161,7 @@ async function run(){
       result.geometry=geometry;
       assert.ok(geometry.overflow<=1,JSON.stringify(geometry));assert.deepEqual(geometry.clipped,[]);assert.ok(geometry.visibleFirst<510);
       assert.equal(await page.locator('#syncStatus').isVisible(),false,'ordinary directory load must not obscure tool cards with a redundant toast');
-      if(width===1024||width===1440){const firstGroup=page.locator('section.tool-group .tool-grid').first();const layout=await firstGroup.evaluate(el=>({width:el.getBoundingClientRect().width,lastRight:el.lastElementChild.getBoundingClientRect().right-el.getBoundingClientRect().left,rows:new Set([...el.children].map(c=>c.getBoundingClientRect().top)).size}));assert.ok(layout.width-layout.lastRight<3&&layout.rows===1,'three actual overview cards must fit a single row without empty reserved columns at common desktop widths');result.groupLayout=layout;}
+      if(width===1024||width===1440){const firstGroup=page.locator('section.tool-group:not(.feature-group) .tool-grid').first();const layout=await firstGroup.evaluate(el=>({width:el.getBoundingClientRect().width,lastRight:el.lastElementChild.getBoundingClientRect().right-el.getBoundingClientRect().left,rows:new Set([...el.children].map(c=>c.getBoundingClientRect().top)).size}));assert.ok(layout.width-layout.lastRight<3&&layout.rows===1,'three actual overview cards must fit a single row without empty reserved columns at common desktop widths');result.groupLayout=layout;}
     });
     await step('normalized query and Escape restore the complete list',async()=>{
       await search.fill('ＥＸＣＥＬ 合并');await expectLinks([catalog.tools.find(t=>t.name==='EXCEL合并工具').url]);

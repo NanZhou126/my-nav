@@ -544,10 +544,21 @@ function navRestoreRailFocus(key) {
   const b=Array.from(document.getElementById('catList').querySelectorAll('button')).find(el=>el.dataset.action===key[0]&&el.dataset.cat===key[1]);
   if(b)b.focus({preventScroll:true});
 }
+function navSyncIndicator(list) {
+  // Actual indicator lives beside the rebuilt list, so CSS retargets its current position during rapid changes.
+  if(typeof list.getBoundingClientRect!=='function')return;
+  const indicator=document.getElementById('railIndicator'),row=list.querySelector('.cat-row.is-current');
+  if(!indicator)return;
+  if(!row||!row.getClientRects().length){indicator.style.opacity='0';return;}
+  const a=list.getBoundingClientRect(),b=row.getBoundingClientRect();
+  indicator.style.setProperty('--indicator-y',(b.top-a.top)+'px');
+  indicator.style.setProperty('--indicator-h',b.height+'px');
+  indicator.style.opacity='1';
+}
 function renderSidebar() {
   const focused=navButtonFocusKey();const list=document.getElementById('catList'), mobile=document.getElementById('mobileCategory');
   if(navCatalogState==='loading'){
-    list.replaceChildren();const pending=navEl('option','','加载分类…');mobile.replaceChildren(pending);mobile.disabled=true;return;
+    list.replaceChildren();navSyncIndicator(list);const pending=navEl('option','','加载分类…');mobile.replaceChildren(pending);mobile.disabled=true;return;
   }
   mobile.disabled=false;
   const tree=document.createDocumentFragment(),options=document.createDocumentFragment(),kids=new Map(),counts=new Map(),map=new Map(data.categories.map(c=>[c.id,c]));
@@ -580,19 +591,41 @@ function renderSidebar() {
   list.replaceChildren(tree); mobile.replaceChildren(options);mobile.value=currentCat;
   document.getElementById('mobileEditCategory').hidden=currentCat==='all';
   document.getElementById('mobileDeleteCategory').hidden=currentCat==='all';
-  navRestoreRailFocus(focused);
+  navRestoreRailFocus(focused);navSyncIndicator(list);
 }
 function toggleCatExpand(catId) {catExpanded[catId]=catExpanded[catId]===false;renderSidebar();}
-function navMakeCard(t,map,titleLevel) {
-  const info=navInfo(t),tile=navEl('article','tool-tile'),card=navEl(info.dest?'a':'div','tool-card');
+const navIconShapes=Object.freeze({
+  'id1773937546495532':{emoji:'📊',color:'#dbeafe',kind:'file',paths:['M5 5h9v12H5z','M10 9h9v12h-9','M8 11h3M8 14h3M13 16h3M13 18h3']},
+  'id1773937599203741':{emoji:'📊',color:'#dbeafe',kind:'file',paths:['M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z','M10 7.5h4M7.5 10v4M16.5 10v4M10 16.5h4']},
+  'id1774195079571975':{emoji:'📊',color:'#e0f2fe',kind:'file',paths:['M6 4h8l4 4v12H6z','M14 4v5h4M9 12h6M9 15h6M9 18h3']},
+  'id1773937695252770':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M7 17a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 10a3.5 3.5 0 1 1 0 7h-3','M9 14l3-3 3 3M12 11v9']},
+  'id1773937724075904':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M9 7l-4 5 4 5M15 7l4 5-4 5M13 4l-2 16']},
+  'id1773937757484877':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M4 5h16v14H4z','M7 9l3 3-3 3M13 15h4']},
+  'zhiyi-private-pilot':{emoji:'📈',color:'#dbeafe',kind:'arena',paths:['M5 19l4-7 4 3 6-10','M15 5h4v4','M5 5v14h14']}
+});
+function navCardIcon(t) {
+  const shape=Object.hasOwn(navIconShapes,t.id)?navIconShapes[t.id]:null,known=shape&&shape.emoji===t.icon&&shape.color===t.color;
+  const icon=navEl('span','card-icon'+(known?' icon-'+shape.kind:''),known&&typeof document.createElementNS==='function'?'':t.icon||'🛠️');
+  icon.setAttribute('aria-hidden','true');
+  if(known&&typeof document.createElementNS==='function'){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.65');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('focusable','false');
+    shape.paths.forEach(d=>{const p=document.createElementNS(ns,'path');p.setAttribute('d',d);svg.append(p);});icon.append(svg);
+  }else if(/^#[a-f\d]{3,8}$/i.test(t.color||''))icon.style.setProperty('--chip',t.color);
+  return icon;
+}
+function navIsFeature(t) { return t.id==='zhiyi-private-pilot'&&t.url==='https://arena.yhtools.top/'; }
+function navMakeCard(t,map,titleLevel,featured=false) {
+  const info=navInfo(t),tile=navEl('article','tool-tile'+(featured?' feature-tile':'')),card=navEl(info.dest?'a':'div','tool-card');
   if(info.dest){card.setAttribute('href',t.url);card.target='_blank';card.rel='noopener noreferrer';}
-  const icon=navEl('span','card-icon',t.icon||'🛠️');icon.setAttribute('aria-hidden','true');
-  if(/^#[a-f\d]{3,8}$/i.test(t.color||''))icon.style.setProperty('--chip',t.color);
+  const icon=navCardIcon(t);
+  if(featured){const art=navEl('span','feature-art');art.setAttribute('aria-hidden','true');art.append(navEl('i','feature-ring ring-one'),navEl('i','feature-ring ring-two'),navEl('i','feature-chip','Z'));card.append(art);}
   const body=navEl('div','card-body'),name=navEl(titleLevel,'card-name',t.name),parent=map.get(t.cat);
   const where=info.local&&parent?info.destination+' · '+parent.name:info.local?info.destination:info.dest?'外部网址 · '+info.destination:info.destination;
   body.append(name,navEl('span','card-destination',where));
   const arrow=navEl('span','card-arrow',info.dest?'↗':'–');arrow.setAttribute('aria-hidden','true');card.append(icon,body,arrow);
   if(info.note)card.append(navEl('p','card-desc',info.note));
+  if(featured)card.append(navEl('span','feature-cta','进入智弈 ↗'));
   const hint=navEl('span','sr-only',info.dest?'在新标签页打开':'');card.append(hint);
   tile.append(card);
   const tools=navEl('div','card-actions');
@@ -603,9 +636,10 @@ function navClearSearch() {
   const input=document.getElementById('searchInput');input.value='';handleSearch();input.focus();
 }
 function renderCards(tools,map,query,allMatches) {
-  const grid=document.getElementById('cardsGrid'),f=document.createDocumentFragment();
+  const grid=document.getElementById('cardsGrid'),f=document.createDocumentFragment(),isInitial=grid.dataset.state==='loading';
+  grid.dataset.state=tools.length?'ready':'empty';grid.dataset.motion=isInitial?'initial':'change';grid.dataset.layout='standard';
   if(!tools.length){
-    const empty=navEl('div','empty-state');
+    const empty=navEl('div','empty-state');const symbol=navEl('span','empty-symbol','⌕');symbol.setAttribute('aria-hidden','true');empty.append(symbol);
     const title=query?'没有找到匹配的工具':currentCat==='all'?'目录里还没有工具':'这个分类还没有工具';
     empty.append(navEl('h2','',title));
     empty.append(navEl('p','',query?'试试名称或用途，或者放宽筛选条件。':currentCat==='all'?'添加工具后会出现在这里。':'可以返回全部工具，或换个分类。'));
@@ -620,10 +654,13 @@ function renderCards(tools,map,query,allMatches) {
     tools.forEach(t=>{const root=navTrail(t.cat,map)[0],k=root?root.id:null;
       if(!groups.has(k))groups.set(k,{name:root?root.name:'未分类',items:[]});groups.get(k).items.push(t);});
   }else groups.set(null,{name:'',items:tools});
-  groups.forEach(g=>{if(!g.items.length)return;
-    const section=navEl(grouped?'section':'div','tool-group');
+  const populated=[...groups.values()].filter(g=>g.items.length),feature=grouped?populated.find(g=>g.items.length===1&&navIsFeature(g.items[0])):null;
+  // A single real Arena entry is featured on overview only. No duplicate links, fake metrics or record reordering.
+  if(feature){grid.dataset.layout=populated.length===3?'featured':'standard';populated.splice(populated.indexOf(feature),1);populated.unshift(feature);}
+  populated.forEach((g,index)=>{
+    const special=g===feature,section=navEl(grouped?'section':'div','tool-group'+(special?' feature-group':''));section.dataset.groupKind=special?'feature':'regular';
     if(grouped){const h=navEl('h2','group-title',g.name);h.append(navEl('span','group-count',g.items.length+' 项'));section.append(h);}
-    const cards=navEl('div','tool-grid');g.items.forEach(t=>cards.append(navMakeCard(t,map,grouped?'h3':'h2')));section.append(cards);f.append(section);
+    const cards=navEl('div','tool-grid');g.items.forEach((t,i)=>{const tile=navMakeCard(t,map,grouped?'h3':'h2',special);tile.style.setProperty('--enter-step',String(Math.min(index*2+i,6)));cards.append(tile);});section.append(cards);f.append(section);
   });
   grid.replaceChildren(f);
 }
@@ -636,7 +673,7 @@ function handleSearch(){
   const q=document.getElementById('searchInput').value.trim(), words=navNorm(q).split(/\s+/).filter(Boolean);
   const clear=document.getElementById('clearSearch'); clear.hidden=!q; document.querySelector('.shortcut').hidden=!!q;
   const status=document.getElementById('resultStatus');
-  if(navCatalogState==='loading'){status.textContent='正在读取工具目录…';document.getElementById('cardsGrid').replaceChildren();return;}
+  if(navCatalogState==='loading'){status.textContent='正在读取工具目录…';const grid=document.getElementById('cardsGrid');grid.dataset.state='loading';grid.dataset.layout='standard';grid.replaceChildren();return;}
   const map=new Map(data.categories.map(c=>[c.id,c])),allMatches=data.tools.filter(t=>navMatches(t,words,map));
   const tools=allMatches.filter(t=>currentCat==='all'||navTrail(t.cat,map).some(c=>c.id===currentCat));
   const source=navCatalogState==='draft'?(navDraftPersisted?'本机草稿 · 尚未发布 · ':'仅当前页面草稿（未能保存）· 尚未发布 · '):navCatalogState==='fallback'?'未取得实时目录 · 内置备用目录 · ':navCatalogState==='cached'?'本机缓存 · ':'';
@@ -647,6 +684,22 @@ document.getElementById('mobileCategory').addEventListener('change',e=>selectCat
 document.getElementById('mobileEditCategory').addEventListener('click',()=>{if(currentCat!=='all')openEditCatModal(currentCat);});
 document.getElementById('mobileDeleteCategory').addEventListener('click',()=>{if(currentCat!=='all')deleteCat(currentCat);});
 document.getElementById('clearSearch').addEventListener('click',navClearSearch);
+// Native touch/pen may defer :active. Mirror the actual contact without preventing scroll or click.
+let navPressedCard=null,navPressPointer=null;
+function navClearCardPress(e){
+  if(e&&e.pointerId!==undefined&&e.pointerId!==navPressPointer)return;
+  if(navPressedCard)navPressedCard.classList.remove('is-pressed');
+  navPressedCard=null;navPressPointer=null;
+}
+document.getElementById('cardsGrid').addEventListener('pointerdown',e=>{
+  if((e.pointerType!=='touch'&&e.pointerType!=='pen')||e.isPrimary===false||typeof e.target.closest!=='function')return;
+  const card=e.target.closest('a.tool-card');if(!card)return;
+  navClearCardPress();navPressedCard=card;navPressPointer=e.pointerId;card.classList.add('is-pressed');
+});
+document.addEventListener('pointerup',navClearCardPress);
+document.addEventListener('pointercancel',navClearCardPress);
+if(typeof window!=='undefined')window.addEventListener('blur',()=>navClearCardPress());
+if(typeof window!=='undefined')window.addEventListener('resize',()=>navSyncIndicator(document.getElementById('catList')),{passive:true});
 document.addEventListener('keydown',e=>{
   if(e.isComposing||e.defaultPrevented||e.metaKey||e.ctrlKey||e.altKey||document.querySelector('.modal-overlay.open'))return;
   const field=document.getElementById('searchInput'),target=e.target;
@@ -933,6 +986,7 @@ document.querySelectorAll('.modal-overlay').forEach(box=>{
     resizerEl.style.left        = w + 'px';
     mainEl.style.marginLeft     = (w + RESIZER_PX) + 'px';
     document.documentElement.style.setProperty('--sidebar-w', w + 'px');
+    navSyncIndicator(document.getElementById('catList'));
     try { localStorage.setItem('nav_sidebar_w', w); } catch(e) {}
   }
 
