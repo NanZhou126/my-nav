@@ -85,7 +85,7 @@ async function main(){
        await pick('all');await status('共 7 个工具');
        if(!x.mobile){await sleep(300);const s=await readIndicator(page);assert.ok(Math.abs(s.y-s.target)<2,'last input lost after quick reversals');}
        c.checks.push('ten rapid category reversals update immediately and last selection wins');
-       await page.locator('#searchInput').fill('智弈');await status('1 个匹配结果');await pick(file);await page.getByRole('heading',{name:'没有找到匹配的工具'}).waitFor();await page.getByRole('button',{name:'在全部工具中搜索'}).click();await status('1 个匹配结果');assert.equal(await page.locator('#searchInput').inputValue(),'智弈');await page.locator('#clearSearch').click();await status('共 7 个工具');c.checks.push('search / cross category / recover / clear retain correct data');
+       await page.locator('#searchInput').fill('智弈');await status('1 个匹配结果');await pick(file);await page.getByRole('heading',{name:'没有找到匹配的工具'}).waitFor();await page.getByRole('button',{name:'在全部工具中查看 1 个结果'}).click();await status('1 个匹配结果');assert.equal(await page.locator('#searchInput').inputValue(),'智弈');await page.locator('#clearSearch').click();await status('共 7 个工具');c.checks.push('search / cross category / recover / clear retain correct data');
        if(!x.mobile){
           await sleep(350);const tile=page.locator('.tool-tile:not(.feature-tile)').first();await tile.hover();await sleep(220);const hover=await tr(tile);c.hover=hover;if(reduce)assert.equal(hover.y,0);else assert.ok(hover.y< -2.0,'hover did not lift actual card');
           const card=tile.locator('.tool-card');await card.hover();await page.mouse.down();await sleep(120);const press=await tr(card);c.press=press;if(reduce)assert.equal(press.s,1);else assert.ok(press.s<.99,'desktop press feedback missing');
@@ -126,7 +126,7 @@ async function main(){
          await act(2250,'choose AI工具',()=>pick(ai));
          await act(3120,'search 智弈',()=>page.locator('#searchInput').fill('智弈'));
          await act(3940,'switch 文件处理, keep search',()=>pick(file));
-         await act(4820,'broaden search',()=>page.getByRole('button',{name:'在全部工具中搜索'}).click());
+         await act(4820,'broaden search',()=>page.getByRole('button',{name:'在全部工具中查看 1 个结果'}).click());
          await act(5800,'clear search',()=>page.locator('#clearSearch').click());
          if(!mobile)await act(6750,'hover actual featured card',()=>page.locator('.feature-tile').hover());
          else await act(6750,'select AI on mobile',()=>pick(ai));

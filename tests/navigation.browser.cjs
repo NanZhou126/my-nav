@@ -137,7 +137,7 @@ async function run(){
     });
     await step('cross-category empty search has a one-click recovery',async()=>{
       await pick(fileRoot.id);await page.getByRole('heading',{name:'没有找到匹配的工具'}).waitFor();
-      await page.getByRole('button',{name:'在全部工具中搜索'}).click();assert.equal(await search.inputValue(),'智弈');await expectLinks([arena.url]);
+      await page.getByRole('button',{name:'在全部工具中查看 1 个结果'}).click();assert.equal(await search.inputValue(),'智弈');await expectLinks([arena.url]);
     });
     await step('search recovery and browser scroll-to-focus never scroll the hero internally',async()=>{
       const sample=async stage=>{
@@ -149,7 +149,7 @@ async function run(){
         (result.heroSamples??=[]).push({...v,stage});
         assert.equal(v.scrollTop,0,'search hero must not scroll internally: '+JSON.stringify(v));
         assert.equal(v.scrollLeft,0,'search hero must not scroll sideways: '+JSON.stringify(v));
-        assert.ok(v.kicker.top>=5&&v.title.top>=5&&v.title.bottom<=v.height-3&&v.search.bottom<=v.height-3,'search hero text or controls clipped: '+JSON.stringify(v));
+        assert.ok((mobile||v.kicker.top>=5)&&v.title.top>=5&&v.title.bottom<=v.height-3&&v.search.bottom<=v.height-3,'search hero text or controls clipped: '+JSON.stringify(v));
       };
       assert.ok(await search.evaluate(e=>e===document.activeElement),'returning to all tools must focus search');
       await sample('recover-all');

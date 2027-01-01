@@ -642,9 +642,10 @@ function renderCards(tools,map,query,allMatches) {
     const empty=navEl('div','empty-state');const symbol=navEl('span','empty-symbol','⌕');symbol.setAttribute('aria-hidden','true');empty.append(symbol);
     const title=query?'没有找到匹配的工具':currentCat==='all'?'目录里还没有工具':'这个分类还没有工具';
     empty.append(navEl('h2','',title));
-    empty.append(navEl('p','',query?'试试名称或用途，或者放宽筛选条件。':currentCat==='all'?'添加工具后会出现在这里。':'可以返回全部工具，或换个分类。'));
+    const recoveryCount=query&&currentCat!=='all'?allMatches.length:0;
+    empty.append(navEl('p','',recoveryCount?'当前分类没有匹配项，全部工具中有 '+recoveryCount+' 个结果。':query?'试试其他名称或用途，或者清除搜索。':currentCat==='all'?'添加工具后会出现在这里。':'可以返回全部工具，或换个分类。'));
     const actions=navEl('div','empty-actions');
-    if(currentCat!=='all' && (!query||allMatches.length)) actions.append(navBtn('soft-button',query?'在全部工具中搜索':'返回全部工具','',()=>{selectCat('all');document.getElementById('searchInput').focus();}));
+    if(currentCat!=='all' && (!query||recoveryCount)) actions.append(navBtn(recoveryCount?'soft-button search-recovery':'soft-button',recoveryCount?'在全部工具中查看 '+recoveryCount+' 个结果':'返回全部工具','',()=>{selectCat('all');document.getElementById('searchInput').focus();}));
     if(query)actions.append(navBtn('soft-button','清除搜索','',navClearSearch));
     if(actions.childElementCount)empty.append(actions); f.append(empty);grid.replaceChildren(f);return;
   }

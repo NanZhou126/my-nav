@@ -66,7 +66,7 @@ test('先搜智弈再点 AI，以及异步目录刷新后，词和结果都不�
 });
 test('跨分类零命中时能一键扩大范围而不重打关键词',()=>{
  const u=mount();u.ctx.selectCat(fileRoot.id);u.search('智弈');assert.equal(u.links().length,0);assert.match(u.ids.cardsGrid.textContent,/没有找到匹配/);
- u.actions().find(b=>b.textContent==='在全部工具中搜索').fire('click');assert.equal(u.ids.searchInput.value,'智弈');assertDestinationSet(u.links(),[arena]);assert.equal(u.doc.activeElement,u.ids.searchInput);
+ u.actions().find(b=>b.textContent==='在全部工具中查看 1 个结果').fire('click');assert.equal(u.ids.searchInput.value,'智弈');assertDestinationSet(u.links(),[arena]);assert.equal(u.doc.activeElement,u.ids.searchInput);
 });
 test('支持全半角、多关键词、用途、分类和域名，不把“Github”外链错称为本站功能',()=>{
  const u=mount();u.search('ＥＸＣＥＬ 合并');assertDestinationSet(u.links(),[excel]);u.search('所有可能');assert.equal(u.links().length,1);
