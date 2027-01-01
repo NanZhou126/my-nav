@@ -14,7 +14,7 @@
   <div class="brand"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><rect width="40" height="40" rx="12" fill="#163a3c"/><g fill="none" stroke="#e9fff7" stroke-width="2.4" stroke-linejoin="round"><rect x="10" y="10" width="8" height="8" rx="2"/><rect x="22" y="10" width="8" height="8" rx="2" fill="#9de4c8" stroke="#9de4c8"/><rect x="10" y="22" width="8" height="8" rx="2"/><rect x="22" y="22" width="8" height="8" rx="2"/></g></svg><span class="brand-text"><strong>工具导航</strong></span></div>
   <div class="header-right">
     <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdminMode()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/><path d="M12 9a3 3 0 1 1 0 6 3 3 0 1 1 0-6z"/></svg><span>管理</span></button>
-    <button class="admin-toggle-btn" id="ghConfigBtn" onclick="openGhConfigModal()" title="GitHub 数据库配置（未配置）" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 8a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/></svg><span>GitHub</span></button>
+    <button class="admin-toggle-btn" id="ghConfigBtn" onclick="openGhConfigModal()" title="GitHub 数据库配置（未配置）" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8.5 15.5l-1 .9a3.5 3.5 0 0 1-4.95-4.95l4-4A3.5 3.5 0 0 1 11.5 7.5"/><path d="M15.5 8.5l1-1a3.5 3.5 0 0 1 4.95 4.95l-4 4a3.5 3.5 0 0 1-4.95 0"/></svg><span>GitHub</span></button>
   </div>
 </header>
 <div class="layout">
@@ -123,7 +123,7 @@
 <!-- GitHub 配置弹窗 -->
 <div class="modal-overlay" id="ghConfigModal">
   <div class="modal" style="max-width:520px">
-    <h3><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 8a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/></svg><span>GitHub 数据库配置</span></h3>
+    <h3><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8.5 15.5l-1 .9a3.5 3.5 0 0 1-4.95-4.95l4-4A3.5 3.5 0 0 1 11.5 7.5"/><path d="M15.5 8.5l1-1a3.5 3.5 0 0 1 4.95 4.95l-4 4a3.5 3.5 0 0 1-4.95 0"/></svg><span>GitHub 数据库配置</span></h3>
     <p class="modal-note">编辑先存为本机草稿；只有手动发布并经 GitHub 授权，才会改动正式目录。此页面不会持久保存新版 Token。</p>
     <div id="ghLegacyNotice" class="legacy-notice" hidden>
       <p>可能存在旧版浏览器配置和旧 Token。新版不会自动读取或复用其中凭据；迁移会按你的确认仅保存非秘密仓库目标，并删除旧配置。建议先在 GitHub 撤销旧 Token。</p>
@@ -167,6 +167,6 @@
   </div>
 </div>
 
-<script src="./assets/navigation.js?v=905e0848f524"></script>
+<script src="./assets/navigation.js?v=58f0a1e69a2d"></script>
 </body>
 </html>
