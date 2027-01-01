@@ -131,7 +131,7 @@ function navRemoveRetired(catalog){
   return {...catalog,tools:catalog.tools.filter(t=>!navIsRetired(t))};
 }
 
-const EMOJIS = ['📊','🔗','⚡','🛠️','📄','📋','🗂️','🔍','📈','📉','💡','🧮','🧰','📦','🔧','✂️','🖨️','💾','📥','📤','🎯','🔄','⚙️','🧩','🌐','📌','🗃️','📝','🖥️','📱','🔐'];
+const EMOJIS = []; // Legacy marker; vector palette is navPickerKeys.
 const COLORS  = ['#dbeafe','#ede9fe','#dcfce7','#fef9c3','#fce7f3','#ffedd5','#e0f2fe','#f1f5f9','#fef2f2','#ecfdf5','#fff7ed','#f0fdf4'];
 
 // ── 状态 & GitHub 配置 ────────────────────────────────────────────────────────
@@ -210,9 +210,9 @@ let currentCat    = 'all';
 let isAdmin       = false;
 let editingToolId = null;
 let editingCatId  = null;
-let selEmoji      = EMOJIS[0];
+let selEmoji      = 'nav:toolbox';
 let selColor      = COLORS[0];
-let selCatEmoji   = '📁';
+let selCatEmoji   = 'nav:folder';
 let selToolType   = 'html';
 let catExpanded   = {};
 
@@ -295,10 +295,10 @@ function showSyncStatus(type, msg) {
     el.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:9999;padding:10px 18px;border-radius:30px;font-size:0.85rem;font-weight:600;box-shadow:0 4px 20px rgba(0,0,0,0.15);transition:opacity 0.3s;display:flex;align-items:center;gap:8px;font-family:inherit;';
     document.body.appendChild(el);
   }
-  const styles = { loading:{bg:'#e0f2fe',color:'#0369a1',icon:'⏳'}, ok:{bg:'#dcfce7',color:'#15803d',icon:'✅'}, warn:{bg:'#fef9c3',color:'#a16207',icon:'⚠️'}, error:{bg:'#fee2e2',color:'#dc2626',icon:'❌'} };
+  const styles = { loading:{bg:'#e0f2fe',color:'#0369a1',icon:'loading'}, ok:{bg:'#dcfce7',color:'#15803d',icon:'check'}, warn:{bg:'#fef9c3',color:'#a16207',icon:'warning'}, error:{bg:'#fee2e2',color:'#dc2626',icon:'error'} };
   const s = styles[type] || styles.ok;
   el.style.background = s.bg; el.style.color = s.color;
-  el.textContent = s.icon + ' ' + msg;
+  navGraphicLabel(el,s.icon,msg);
   el.style.opacity = '1';
   clearTimeout(_syncTimer);
   _syncTimer=setTimeout(()=>{el.style.opacity='0';},type==='ok'?3000:6000);
@@ -573,20 +573,20 @@ function renderSidebar() {
       const row=navEl('div','cat-row'+(currentCat===cat.id?' is-current':''));
       row.style.paddingInlineStart=Math.min(depth*10,30)+'px';
       if(children.length) {
-        const exp=catExpanded[cat.id]!==false, b=mark(navBtn('cat-expand',exp?'⌄':'›',(exp?'收起':'展开')+cat.name,()=>toggleCatExpand(cat.id)),'expand',cat.id);
+        const exp=catExpanded[cat.id]!==false, b=mark(navBtn('cat-expand','',(exp?'收起':'展开')+cat.name,()=>toggleCatExpand(cat.id)),'expand',cat.id);b.append(navGraphic(exp?'chevronDown':'chevronRight'));
         b.setAttribute('aria-expanded',String(exp));row.append(b);
       }else row.append(navEl('span','cat-space'));
       const b=mark(navBtn('cat-select','',cat.name+'，'+count+' 个工具',()=>selectCat(cat.id)),'pick',cat.id);
       if(cat.id===currentCat)b.setAttribute('aria-current','true');
-      const icon=navEl('span','cat-icon',cat.icon||'📁');icon.setAttribute('aria-hidden','true');
+      const icon=navEl('span','cat-icon');icon.setAttribute('aria-hidden','true');icon.append(navGraphic(navIconKey(cat.icon,cat.id,'folder')));
       b.append(icon,navEl('span','cat-name',cat.name),navEl('span','cat-count',count));row.append(b);
-      if(!all) {const actions=navEl('div','cat-actions');actions.append(mark(navBtn('cat-action','✎','编辑分类：'+cat.name,()=>openEditCatModal(cat.id)),'edit',cat.id),mark(navBtn('cat-action','×','删除分类：'+cat.name,()=>deleteCat(cat.id)),'remove',cat.id));row.append(actions);}
+      if(!all) {const actions=navEl('div','cat-actions'),edit=mark(navBtn('cat-action','','编辑分类：'+cat.name,()=>openEditCatModal(cat.id)),'edit',cat.id),remove=mark(navBtn('cat-action','','删除分类：'+cat.name,()=>deleteCat(cat.id)),'remove',cat.id);edit.append(navGraphic('edit'));remove.append(navGraphic('trash'));actions.append(edit,remove);row.append(actions);}
       tree.append(row);
     }
     children.forEach(child=>row(child,depth+1,visible&&catExpanded[cat.id]!==false,seen));
   }
   const seen=new Set();
-  row({name:'全部工具',id:'all',icon:'▦'},0,true,seen);
+  row({name:'全部工具',id:'all',icon:'nav:workspace'},0,true,seen);
   (kids.get(null)||[]).forEach(c=>row(c,0,true,seen));
   list.replaceChildren(tree); mobile.replaceChildren(options);mobile.value=currentCat;
   document.getElementById('mobileEditCategory').hidden=currentCat==='all';
@@ -594,38 +594,49 @@ function renderSidebar() {
   navRestoreRailFocus(focused);navSyncIndicator(list);
 }
 function toggleCatExpand(catId) {catExpanded[catId]=catExpanded[catId]===false;renderSidebar();}
-const navIconShapes=Object.freeze({
-  'id1773937546495532':{emoji:'📊',color:'#dbeafe',kind:'file',paths:['M5 5h9v12H5z','M10 9h9v12h-9','M8 11h3M8 14h3M13 16h3M13 18h3']},
-  'id1773937599203741':{emoji:'📊',color:'#dbeafe',kind:'file',paths:['M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z','M10 7.5h4M7.5 10v4M16.5 10v4M10 16.5h4']},
-  'id1774195079571975':{emoji:'📊',color:'#e0f2fe',kind:'file',paths:['M6 4h8l4 4v12H6z','M14 4v5h4M9 12h6M9 15h6M9 18h3']},
-  'id1773937695252770':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M7 17a4 4 0 0 1-.5-8A5.5 5.5 0 0 1 17 10a3.5 3.5 0 1 1 0 7h-3','M9 14l3-3 3 3M12 11v9']},
-  'id1773937724075904':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M9 7l-4 5 4 5M15 7l4 5-4 5M13 4l-2 16']},
-  'id1773937757484877':{emoji:'🧩',color:'#dbeafe',kind:'web',paths:['M4 5h16v14H4z','M7 9l3 3-3 3M13 15h4']},
-  'zhiyi-private-pilot':{emoji:'📈',color:'#dbeafe',kind:'arena',paths:['M5 19l4-7 4 3 6-10','M15 5h4v4','M5 5v14h14']}
-});
+// Purpose-built vector icon library. Legacy emoji values remain data only, never rendered.
+const navIcons=Object.freeze({"workspace":{"label":"全部工具","paths":["M4 4h6v6H4z","M14 4h6v6h-6z","M4 14h6v6H4z","M14 14h6v6h-6z"],"accent":"M14 4h6v6h-6z"},"folder":{"label":"文件处理","paths":["M3 19V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2","M3 19l3-9h15l-3 9z"],"accent":"M3 19l3-9h15l-3 9z"},"table":{"label":"数据处理","paths":["M4 4h16v16H4z","M4 9h16","M4 14h16","M10 9v11"],"accent":"M4 4h16v5H4z"},"report":{"label":"数据分析","paths":["M5 3h10l4 4v14H5z","M15 3v5h4","M8 17v-3m4 3v-6m4 6v-4"],"accent":"M5 3h10l4 4v14H5z"},"globe":{"label":"网址收藏","paths":["M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z","M3 12h18","M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"],"accent":""},"development":{"label":"开发工具","paths":["M3 5h18v13H3z","M9 21h6m-3-3v3","M9 9l-3 3 3 3m6-6 3 3-3 3"],"accent":"M3 5h18v13H3z"},"ai":{"label":"AI工具","paths":["M7 7h10v10H7z","M10 3v4m4-4v4m-4 10v4m4-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4","M10 14l2-4 2 4"],"accent":"M7 7h10v10H7z"},"merge":{"label":"Excel 合并","paths":["M3 3h6v7H3z","M15 3h6v7h-6z","M6 10v3h6m6-3v3h-6v3","M8 16h8v5H8z","M11 18.5h2"],"accent":"M8 16h8v5H8z"},"cartesian":{"label":"Excel 笛卡尔积","paths":["M9 9h12v12H9z","M15 9v12m-6-6h12","M12 4h1m5 0h1","M4 12h1m-1 6h1","M3 3l3 3m0-3L3 6"],"accent":"M15 9h6v6h-6zM9 15h6v6H9z"},"fill":{"label":"Excel 模板填充","paths":["M5 3h14v18H5z","M5 8h14","M10 8v13","M10 13h9m-9 4h9","M7.5 10v6m-1.6-1.6 1.6 1.6 1.6-1.6"],"accent":"M10 13h9v4h-9zM10 17h9v4h-9z"},"deploy":{"label":"网站部署","paths":["M7 18H6a4 4 0 0 1-.2-8A6 6 0 0 1 17 9a4.5 4.5 0 0 1 1 9h-1","M12 20v-9m-3 3 3-3 3 3"],"accent":"M4 15a4 4 0 0 1 1.8-5A6 6 0 0 1 17 9a4.5 4.5 0 0 1 1 9h-1l-2-2H8z"},"git":{"label":"代码仓库","paths":["M6 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4z","M6 22a2 2 0 1 0 0-4 2 2 0 0 0 0 4z","M18 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z","M6 6v12m0-2c0-6 12 0 12-6"],"accent":"M18 6a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"},"terminal":{"label":"命令行工具","paths":["M3 5h18v14H3z","M3 9h18","M6 12l3 2.5L6 17m6 0h5"],"accent":"M3 5h18v4H3z"},"arena":{"label":"智弈行情","paths":["M3 3v18h18","M8 5v4m0 5v3M6 9h4v5H6z","M14 4v3m0 5v5m-2-10h4v5h-4z","M20 3v2m0 5v4m-2-9h4v5h-4z"],"accent":"M12 7h4v5h-4zM18 5h4v5h-4z"},"toolbox":{"label":"通用工具","paths":["M3 8h18v12H3z","M8 8V5h8v3","M3 13h18m-11-2v4h4v-4"],"accent":"M3 8h18v5H3z"},"settings":{"label":"管理设置","paths":["M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z","M12 9a3 3 0 1 1 0 6 3 3 0 1 1 0-6z"],"accent":""},"link":{"label":"链接","paths":["M10 14l4-4","M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 8a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"],"accent":""},"bolt":{"label":"快捷","paths":["M13 2 5 13h6l-1 9 9-12h-6z"],"accent":"M13 2 5 13h6l-1 9 9-12h-6z"},"wrench":{"label":"维护","paths":["M14 3a6 6 0 0 0-7 8L3 17a3 3 0 0 0 4 4l6-6a6 6 0 0 0 8-7l-4 4-5-5z"],"accent":""},"doc":{"label":"文档","paths":["M5 3h10l4 4v14H5z","M15 3v5h4","M8 12h8m-8 4h8"],"accent":""},"clipboard":{"label":"清单","paths":["M8 5H5v16h14V5h-3","M8 3h8v4H8z","M8 11h8m-8 4h8m-8 3h5"],"accent":""},"search":{"label":"搜索","paths":["M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14z","M15 15l6 6"],"accent":""},"trend":{"label":"上涨趋势","paths":["M3 4v16h18","M6 16l5-6 4 3 6-7m-5 0h5v5"],"accent":""},"downtrend":{"label":"下跌趋势","paths":["M3 4v16h18","M6 7l5 6 4-3 6 7m-5 0h5v-5"],"accent":""},"idea":{"label":"创意","paths":["M8 16c0-3-3-4-3-8a7 7 0 0 1 14 0c0 4-3 5-3 8z","M9 19h6m-5 3h4"],"accent":"M8 16c0-3-3-4-3-8a7 7 0 0 1 14 0c0 4-3 5-3 8z"},"calculate":{"label":"计算","paths":["M5 3h14v18H5z","M8 6h8v4H8z","M8 14h1m6 0h1m-8 4h1m6 0h1"],"accent":""},"package":{"label":"归档包","paths":["M3 7l9-4 9 4v10l-9 4-9-4z","M3 7l9 4 9-4m-9 4v10","M7 5l9 4"],"accent":"M3 7l9 4 9-4-9-4z"},"scissors":{"label":"裁剪","paths":["M5 4a3 3 0 1 1 0 6 3 3 0 1 1 0-6z","M5 14a3 3 0 1 1 0 6 3 3 0 1 1 0-6z","M7 9l14 11M7 15l14-11"],"accent":""},"print":{"label":"打印","paths":["M6 8V3h12v5","M6 17H3V8h18v9h-3","M6 14h12v7H6z","M17 11h1"],"accent":""},"save":{"label":"保存","paths":["M4 3h13l3 3v15H4z","M8 3v6h8V3","M8 21v-7h8v7"],"accent":"M8 14h8v7H8z"},"download":{"label":"下载","paths":["M12 3v12m-4-4 4 4 4-4","M4 16v5h16v-5"],"accent":""},"upload":{"label":"上传","paths":["M12 15V3m-4 4 4-4 4 4","M4 16v5h16v-5"],"accent":""},"target":{"label":"目标","paths":["M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z","M12 7a5 5 0 1 1 0 10 5 5 0 1 1 0-10z","M12 12h.1"],"accent":""},"refresh":{"label":"同步","paths":["M20 10A8 8 0 0 0 6 5L3 8m0-5v5h5","M4 14a8 8 0 0 0 14 5l3-3m0 5v-5h-5"],"accent":""},"puzzle":{"label":"组件","paths":["M3 8h5V5a2 2 0 0 1 4 0v3h5v5h2a2 2 0 0 1 0 4h-2v4H3z"],"accent":"M3 8h5V5a2 2 0 0 1 4 0v3h5v5H3z"},"pin":{"label":"固定收藏","paths":["M9 3h6l-1 6 4 4v2H6v-2l4-4z","M12 15v7"],"accent":"M9 3h6l-1 6 4 4v2H6v-2l4-4z"},"archive":{"label":"档案","paths":["M4 3h16v5H4z","M5 8v13h14V8","M9 12h6"],"accent":"M4 3h16v5H4z"},"edit":{"label":"编辑","paths":["M4 15v5h5L21 8l-5-5z","M13 6l5 5M4 15l5 5"],"accent":""},"phone":{"label":"手机","paths":["M7 3h10v18H7z","M10 6h4m-3 12h2"],"accent":"M7 3h10v18H7z"},"lock":{"label":"登录保护","paths":["M6 10h12v11H6z","M8 10V7a4 4 0 0 1 8 0v3m-4 5v3"],"accent":"M6 10h12v11H6z"},"plus":{"label":"添加","paths":["M12 5v14M5 12h14"],"accent":""},"trash":{"label":"删除","paths":["M4 7h16M9 7V4h6v3","M6 7l1 14h10l1-14","M10 11v6m4-6v6"],"accent":""},"chevronDown":{"label":"展开","paths":["M6 9l6 6 6-6"],"accent":""},"chevronRight":{"label":"展开","paths":["M9 6l6 6-6 6"],"accent":""},"external":{"label":"外部打开","paths":["M14 4h6v6m0-6-9 9","M11 5H4v15h15v-7"],"accent":""},"minus":{"label":"不可用","paths":["M5 12h14"],"accent":""},"check":{"label":"完成","paths":["M5 12l4 4 10-10"],"accent":""},"warning":{"label":"注意","paths":["M12 3 2 20h20z","M12 9v5m0 3h.01"],"accent":""},"error":{"label":"错误","paths":["M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z","M9 9l6 6m0-6-6 6"],"accent":""},"loading":{"label":"处理中","paths":["M12 3a9 9 0 0 1 9 9m-9 9a9 9 0 0 1-9-9m2-5 1-2 2-1"],"accent":""}});
+const navLegacyIcons=Object.freeze({"📊":"table","🔗":"link","⚡":"bolt","🛠️":"toolbox","📄":"doc","📋":"clipboard","🗂️":"folder","🔍":"search","📈":"trend","📉":"downtrend","💡":"idea","🧮":"calculate","🧰":"toolbox","📦":"package","🔧":"wrench","✂️":"scissors","🖨️":"print","💾":"save","📥":"download","📤":"upload","🎯":"target","🔄":"refresh","⚙️":"settings","🧩":"puzzle","🌐":"globe","📌":"pin","🗃️":"archive","📝":"edit","🖥️":"development","📱":"phone","🔐":"lock","📁":"folder","▦":"workspace"});
+const navDedicatedIcons=Object.freeze({"id1773937471052707":["folder","🗂️"],"id1773937492422741":["table","📈"],"id1773937637529174":["globe","🌐"],"id1773937657172455":["development","🖥️"],"id1773942842572976":["report","📋"],"id1773943602268629":["ai","🗃️"],"id1773937546495532":["merge","📊"],"id1773937599203741":["cartesian","📊"],"id1774195079571975":["fill","📊"],"id1773937695252770":["deploy","🧩"],"id1773937724075904":["git","🧩"],"id1773937757484877":["terminal","🧩"],"zhiyi-private-pilot":["arena","📈"],"all":["workspace","▦"]});
+const navPickerKeys=['workspace','folder','table','report','globe','development','ai','merge','cartesian','fill','deploy','git','terminal','arena','toolbox','settings','link','bolt','wrench','doc','clipboard','search','trend','downtrend','idea','calculate','package','scissors','print','save','download','upload','target','refresh','puzzle','pin','archive','edit','phone','lock'];
+function navIconKey(value,id=null,fallback='toolbox'){
+ const raw=typeof value==='string'?value:'';
+ if(raw.startsWith('nav:')&&Object.hasOwn(navIcons,raw.slice(4)))return raw.slice(4);
+ const entry=id&&Object.hasOwn(navDedicatedIcons,id)?navDedicatedIcons[id]:null;
+ if(entry&&(!raw||entry[1]===raw))return entry[0];
+ return Object.hasOwn(navLegacyIcons,raw)?navLegacyIcons[raw]:fallback;
+}
+function navGraphic(key){
+ const d=Object.hasOwn(navIcons,key)?navIcons[key]:navIcons.toolbox;
+ if(typeof document.createElementNS!=='function'){const empty=navEl('span','nav-icon');empty.setAttribute('aria-hidden','true');return empty;}
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+ const attrs={viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round',focusable:'false','aria-hidden':'true','class':'nav-icon','data-icon':key};
+ Object.entries(attrs).forEach(([k,v])=>svg.setAttribute(k,v));
+ if(d.accent){const p=document.createElementNS(ns,'path');p.setAttribute('d',d.accent);p.setAttribute('fill','currentColor');p.setAttribute('fill-opacity','.18');p.setAttribute('stroke','none');svg.append(p);}
+ d.paths.forEach(v=>{const p=document.createElementNS(ns,'path');p.setAttribute('d',v);svg.append(p);});return svg;
+}
+function navGraphicLabel(el,key,label=''){el.replaceChildren(navGraphic(key));if(label)el.append(navEl('span','',label));return el;}
 function navCardIcon(t) {
-  const shape=Object.hasOwn(navIconShapes,t.id)?navIconShapes[t.id]:null,known=shape&&shape.emoji===t.icon&&shape.color===t.color;
-  const icon=navEl('span','card-icon'+(known?' icon-'+shape.kind:''),known&&typeof document.createElementNS==='function'?'':t.icon||'🛠️');
-  icon.setAttribute('aria-hidden','true');
-  if(known&&typeof document.createElementNS==='function'){
-    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
-    svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.65');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');svg.setAttribute('focusable','false');
-    shape.paths.forEach(d=>{const p=document.createElementNS(ns,'path');p.setAttribute('d',d);svg.append(p);});icon.append(svg);
-  }else if(/^#[a-f\d]{3,8}$/i.test(t.color||''))icon.style.setProperty('--chip',t.color);
-  return icon;
+ const key=navIconKey(t.icon,t.id),kind=['merge','cartesian','fill'].includes(key)?'file':['deploy','git','terminal'].includes(key)?'web':key==='arena'?'arena':'custom';
+ const el=navEl('span','card-icon icon-'+kind);el.setAttribute('aria-hidden','true');el.append(navGraphic(key));
+ const defaultColor=t.id==='id1774195079571975'?'#e0f2fe':'#dbeafe';
+ // Respect an explicitly chosen background without losing its dedicated SVG.
+ if(/^#[a-f\d]{6}$/i.test(t.color||'')&&(kind==='custom'||t.color.toLowerCase()!==defaultColor)){
+   el.style.background=t.color;const c=t.color.slice(1).match(/../g).map(x=>parseInt(x,16)/255);const luminance=c.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((a,v,i)=>a+v*[.2126,.7152,.0722][i],0);el.style.color=luminance>.179?'#172d32':'#ffffff';
+ }return el;
 }
 function navIsFeature(t) { return t.id==='zhiyi-private-pilot'&&t.url==='https://arena.yhtools.top/'; }
 function navMakeCard(t,map,titleLevel,featured=false) {
   const info=navInfo(t),tile=navEl('article','tool-tile'+(featured?' feature-tile':'')),card=navEl(info.dest?'a':'div','tool-card');
   if(info.dest){card.setAttribute('href',t.url);card.target='_blank';card.rel='noopener noreferrer';}
   const icon=navCardIcon(t);
-  if(featured){const art=navEl('span','feature-art');art.setAttribute('aria-hidden','true');art.append(navEl('i','feature-ring ring-one'),navEl('i','feature-ring ring-two'),navEl('i','feature-chip','Z'));card.append(art);}
+  if(featured){const art=navEl('span','feature-art');art.setAttribute('aria-hidden','true');const mark=navEl('i','feature-chip');mark.append(navGraphic('arena'));art.append(navEl('i','feature-ring ring-one'),navEl('i','feature-ring ring-two'),mark);card.append(art);}
   const body=navEl('div','card-body'),name=navEl(titleLevel,'card-name',t.name),parent=map.get(t.cat);
   const where=info.local&&parent?info.destination+' · '+parent.name:info.local?info.destination:info.dest?'外部网址 · '+info.destination:info.destination;
   body.append(name,navEl('span','card-destination',where));
-  const arrow=navEl('span','card-arrow',info.dest?'↗':'–');arrow.setAttribute('aria-hidden','true');card.append(icon,body,arrow);
+  const arrow=navEl('span','card-arrow');arrow.setAttribute('aria-hidden','true');arrow.append(navGraphic(info.dest?'external':'minus'));card.append(icon,body,arrow);
   if(info.note)card.append(navEl('p','card-desc',info.note));
-  if(featured)card.append(navEl('span','feature-cta','进入智弈 ↗'));
+  if(featured){const cta=navEl('span','feature-cta','进入智弈');cta.append(navGraphic('external'));card.append(cta);}
   const hint=navEl('span','sr-only',info.dest?'在新标签页打开':'');card.append(hint);
   tile.append(card);
   const tools=navEl('div','card-actions');
@@ -639,7 +650,7 @@ function renderCards(tools,map,query,allMatches) {
   const grid=document.getElementById('cardsGrid'),f=document.createDocumentFragment(),isInitial=grid.dataset.state==='loading';
   grid.dataset.state=tools.length?'ready':'empty';grid.dataset.motion=isInitial?'initial':'change';grid.dataset.layout='standard';
   if(!tools.length){
-    const empty=navEl('div','empty-state');const symbol=navEl('span','empty-symbol','⌕');symbol.setAttribute('aria-hidden','true');empty.append(symbol);
+    const empty=navEl('div','empty-state');const symbol=navEl('span','empty-symbol');symbol.setAttribute('aria-hidden','true');symbol.append(navGraphic('search'));empty.append(symbol);
     const title=query?'没有找到匹配的工具':currentCat==='all'?'目录里还没有工具':'这个分类还没有工具';
     empty.append(navEl('h2','',title));
     const recoveryCount=query&&currentCat!=='all'?allMatches.length:0;
@@ -715,7 +726,7 @@ function toggleAdminMode() {
     document.body.classList.remove('admin-mode');
     const btn = document.getElementById('adminToggleBtn');
     btn.classList.remove('active');
-    btn.textContent = '⚙️ 管理';
+    navGraphicLabel(btn,'settings','管理');
     document.getElementById('ghConfigBtn').style.display = 'none';
   } else {
     openModal('adminModal');
@@ -733,13 +744,13 @@ async function verifyAdmin() {
     document.body.classList.add('admin-mode');
     const btn = document.getElementById('adminToggleBtn');
     btn.classList.add('active');
-    btn.textContent = '管理中 · 点击退出';
+    navGraphicLabel(btn,'settings','管理中 · 点击退出');
     closeModal('adminModal');
     document.getElementById('ghConfigBtn').style.display = '';
   } else {
     const inp = document.getElementById('adminPwdInput');
     inp.style.borderColor = '#ef4444';
-    inp.value = ''; inp.placeholder = '❌ 密码错误，请重试';
+    inp.value = ''; inp.placeholder = '密码错误，请重试';
     setTimeout(() => { inp.style.borderColor=''; inp.placeholder='输入密码…'; }, 1800);
   }
 }
@@ -757,9 +768,10 @@ function switchToolType(type) {
 
 function buildEmojiPicker(containerId,selected,fn){
   const handlers={pickEmoji,pickCatEmoji},f=document.createDocumentFragment();
-  for(const emoji of EMOJIS){
-    const b=navBtn('emoji-opt'+(emoji===selected?' selected':''),emoji,'图标 '+emoji,()=>handlers[fn](emoji,b));
-    b.setAttribute('aria-pressed',String(emoji===selected));f.append(b);
+  const id=fn==='pickEmoji'?editingToolId:editingCatId,selectedKey=navIconKey(selected,id,fn==='pickEmoji'?'toolbox':'folder');
+  for(const key of navPickerKeys){
+    const chosen=key===selectedKey,b=navBtn('emoji-opt'+(chosen?' selected':''),'','图标 '+navIcons[key].label,()=>handlers[fn]('nav:'+key,b));
+    b.title=navIcons[key].label;b.append(navGraphic(key));b.setAttribute('aria-pressed',String(chosen));f.append(b);
   }document.getElementById(containerId).replaceChildren(f);
 }
 function buildColorPicker(selected){
@@ -793,7 +805,7 @@ function navCategoryOptions(select,selectedId,excludeIds=[],parentSelector=false
   if(parentSelector){const p=navEl('option','','— 顶级分类（无上级）—');p.value='';options.append(p);}
   const walk=(cats,depth)=>cats.forEach(c=>{
     if(seen.has(c.id)||excludeIds.includes(c.id))return;seen.add(c.id);
-    const option=navEl('option','',(depth?'　'.repeat(Math.min(depth,6))+'└ ':'')+(c.icon||'📁')+' '+c.name);
+    const option=navEl('option','',(depth?'　'.repeat(Math.min(depth,6))+'└ ':'')+c.name);
     option.value=c.id;options.append(option);walk(data.categories.filter(k=>k.parentId===c.id),depth+1);
   });
   const ids=new Set(data.categories.map(c=>c.id));walk(data.categories.filter(c=>!ids.has(c.parentId)),0);
@@ -806,8 +818,8 @@ function fillCatSelect(selectedId){navCategoryOptions(document.getElementById('t
 
 function openAddToolModal() {
   editingToolId = null;
-  selEmoji = EMOJIS[0]; selColor = COLORS[0]; selToolType = 'html';
-  document.getElementById('toolModalTitle').textContent = '➕ 添加工具';
+  selEmoji = 'nav:toolbox'; selColor = COLORS[0]; selToolType = 'html';
+  navGraphicLabel(document.getElementById('toolModalTitle'),'plus','添加工具');
   document.getElementById('toolName').value = '';
   document.getElementById('toolUrl').value  = '';
   document.getElementById('toolDesc').value = '';
@@ -822,10 +834,10 @@ function openEditToolModal(id) {
   const t = data.tools.find(x => x.id === id);
   if (!t) return;
   editingToolId = id;
-  selEmoji    = t.icon  || EMOJIS[0];
+  selEmoji    = t.icon  || 'nav:toolbox';
   selColor    = t.color || COLORS[0];
   selToolType = t.type  || 'html';
-  document.getElementById('toolModalTitle').textContent = '✏️ 编辑工具';
+  navGraphicLabel(document.getElementById('toolModalTitle'),'edit','编辑工具');
   document.getElementById('toolName').value = t.name;
   document.getElementById('toolUrl').value  = t.url;
   document.getElementById('toolDesc').value = t.desc || '';
@@ -869,8 +881,8 @@ function buildCatParentSelect(selectedParentId,excludeIds=[]){navCategoryOptions
 
 function openAddCatModal() {
   editingCatId = null;
-  selCatEmoji  = '📁';
-  document.getElementById('catModalTitle').textContent = '📁 新增分类';
+  selCatEmoji  = 'nav:folder';
+  navGraphicLabel(document.getElementById('catModalTitle'),'folder','新增分类');
   document.getElementById('catName').value = '';
   buildCatParentSelect('');
   buildEmojiPicker('catEmojiPicker', selCatEmoji, 'pickCatEmoji');
@@ -881,8 +893,8 @@ function openEditCatModal(id) {
   const cat = data.categories.find(c => c.id === id);
   if (!cat) return;
   editingCatId = id;
-  selCatEmoji  = cat.icon || '📁';
-  document.getElementById('catModalTitle').textContent = '✏️ 编辑分类';
+  selCatEmoji  = cat.icon || 'nav:folder';
+  navGraphicLabel(document.getElementById('catModalTitle'),'edit','编辑分类');
   document.getElementById('catName').value = cat.name;
   // 从父级选项中排除自身及所有后代，防止循环引用
   buildCatParentSelect(cat.parentId || '', getAllDescendantIds(id));

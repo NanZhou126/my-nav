@@ -3,28 +3,28 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧰</text></svg>"> 
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20aria-hidden%3D%22true%22%20focusable%3D%22false%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2212%22%20fill%3D%22%23163a3c%22%2F%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22%23e9fff7%22%20stroke-width%3D%222.4%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%2210%22%20y%3D%2210%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%2222%22%20y%3D%2210%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%20fill%3D%22%239de4c8%22%20stroke%3D%22%239de4c8%22%2F%3E%3Crect%20x%3D%2210%22%20y%3D%2222%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3Crect%20x%3D%2222%22%20y%3D%2222%22%20width%3D%228%22%20height%3D%228%22%20rx%3D%222%22%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E"> 
 <title> 工具导航 </title>
-<link rel="stylesheet" href="./assets/navigation.css?v=6502d5124d3a">
+<link rel="stylesheet" href="./assets/navigation.css?v=5b72a90d8a4d">
 </head>
 <body>
 
 <a class="skip-link" href="#mainArea">跳到工具目录</a>
 <header>
-  <div class="brand"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><rect width="40" height="40" rx="13" fill="#163a3c"/><path d="M11 12l9 10 9-10M20 22v8" fill="none" stroke="#e9fff7" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/><circle cx="30" cy="10" r="3" fill="#9de4c8"/></svg><span class="brand-text"><strong>YH 工具工作台</strong><small>PERSONAL WORKSPACE</small></span></div>
+  <div class="brand"><svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><rect width="40" height="40" rx="12" fill="#163a3c"/><g fill="none" stroke="#e9fff7" stroke-width="2.4" stroke-linejoin="round"><rect x="10" y="10" width="8" height="8" rx="2"/><rect x="22" y="10" width="8" height="8" rx="2" fill="#9de4c8" stroke="#9de4c8"/><rect x="10" y="22" width="8" height="8" rx="2"/><rect x="22" y="22" width="8" height="8" rx="2"/></g></svg><span class="brand-text"><strong>工具导航</strong></span></div>
   <div class="header-right">
-    <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdminMode()">⚙️ 管理</button>
-    <button class="admin-toggle-btn" id="ghConfigBtn" onclick="openGhConfigModal()" title="GitHub 数据库配置（未配置）" style="display:none">🔗 GitHub</button>
+    <button class="admin-toggle-btn" id="adminToggleBtn" onclick="toggleAdminMode()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/><path d="M12 9a3 3 0 1 1 0 6 3 3 0 1 1 0-6z"/></svg><span>管理</span></button>
+    <button class="admin-toggle-btn" id="ghConfigBtn" onclick="openGhConfigModal()" title="GitHub 数据库配置（未配置）" style="display:none"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 8a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/></svg><span>GitHub</span></button>
   </div>
 </header>
 <div class="layout">
-  <aside id="sidebar" aria-label="工具分类"><nav aria-label="按分类浏览"><p class="cat-label">工具空间 <span aria-hidden="true">/ SPACE</span></p><div class="category-rail"><span id="railIndicator" class="rail-indicator" aria-hidden="true"></span><div id="catList"></div></div></nav>
-    <button class="add-cat-btn" onclick="openAddCatModal()">＋ 新增分类</button></aside>
+  <aside id="sidebar" aria-label="工具分类"><nav aria-label="按分类浏览"><p class="cat-label">工具分类</p><div class="category-rail"><span id="railIndicator" class="rail-indicator" aria-hidden="true"></span><div id="catList"></div></div></nav>
+    <button class="add-cat-btn" onclick="openAddCatModal()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>新增分类</span></button></aside>
   <div class="resizer" id="resizer" role="separator" aria-label="分类栏宽度" aria-orientation="vertical" aria-valuemin="140" aria-valuemax="480" aria-valuenow="232" title="拖动或按左右方向键调整分类栏宽度" tabindex="0"></div>
   <main id="mainArea" tabindex="-1"><div class="workspace">
     <section class="command-deck" aria-label="工具工作台搜索"><div class="deck-art" aria-hidden="true"><div class="deck-orbit"><i></i><i></i><i></i></div></div>
-    <div class="section-header"><div><p class="eyebrow" aria-hidden="true"><span class="deck-dot"></span> 工作台 / TOOL LAUNCHER</p><h1><span id="sectionIcon" hidden></span><span id="sectionTitle">全部工具</span></h1></div>
-      <button class="add-tool-btn" onclick="openAddToolModal()">＋ 添加工具</button></div>
+    <div class="section-header"><div><p class="eyebrow" aria-hidden="true"><span class="deck-dot"></span> 工具搜索</p><h1><span id="sectionIcon" hidden></span><span id="sectionTitle">全部工具</span></h1></div>
+      <button class="add-tool-btn" onclick="openAddToolModal()"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>添加工具</span></button></div>
     <p class="intro">找到工具，即刻开始。</p>
     <div class="controls"><div class="search-box" role="search" aria-label="查找工具">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 4.5 4.5"/></svg>
@@ -41,12 +41,12 @@
 <!-- 工具弹窗 -->
 <div class="modal-overlay" id="toolModal">
   <div class="modal">
-    <h3 id="toolModalTitle">➕ 添加工具</h3>
+    <h3 id="toolModalTitle"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg><span>添加工具</span></h3>
     <div class="form-group">
       <label>类型 *</label>
       <div class="type-selector">
-        <button class="type-selector-btn active" id="typeHtmlBtn" onclick="switchToolType('html')">⚙️ 功能</button>
-        <button class="type-selector-btn" id="typeUrlBtn" onclick="switchToolType('url')">🌐 网址</button>
+        <button class="type-selector-btn active" id="typeHtmlBtn" onclick="switchToolType('html')"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 8h18v5H3z" fill="currentColor" fill-opacity=".18" stroke="none"/><path d="M3 8h18v12H3z"/><path d="M8 8V5h8v3"/><path d="M3 13h18m-11-2v4h4v-4"/></svg><span>功能</span></button>
+        <button class="type-selector-btn" id="typeUrlBtn" onclick="switchToolType('url')"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 1 1 0 18 9 9 0 1 1 0-18z"/><path d="M3 12h18"/><path d="M12 3a15 15 0 0 1 0 18m0-18a15 15 0 0 0 0 18"/></svg><span>网址</span></button>
       </div>
     </div>
     <div class="form-group">
@@ -83,7 +83,7 @@
 <!-- 分类弹窗（新增 & 编辑复用） -->
 <div class="modal-overlay" id="catModal">
   <div class="modal">
-    <h3 id="catModalTitle">📁 新增分类</h3>
+    <h3 id="catModalTitle"><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 19l3-9h15l-3 9z" fill="currentColor" fill-opacity=".18" stroke="none"/><path d="M3 19V6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v2"/><path d="M3 19l3-9h15l-3 9z"/></svg><span>新增分类</span></h3>
     <div class="form-group">
       <label>分类名称 *</label>
       <input type="text" id="catName" placeholder="例：数据处理">
@@ -106,7 +106,7 @@
 <!-- 密码弹窗 -->
 <div class="modal-overlay" id="adminModal">
   <div class="modal">
-    <h3>🔐 进入管理模式</h3>
+    <h3><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6 10h12v11H6z" fill="currentColor" fill-opacity=".18" stroke="none"/><path d="M6 10h12v11H6z"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v3"/></svg><span>进入管理模式</span></h3>
     <p class="modal-note">这里是本机编辑界面开关，不是服务器登录或安全认证。GitHub 写入仍需本人权限并确认发布。</p>
     <div class="form-group">
       <label>管理员密码</label>
@@ -123,7 +123,7 @@
 <!-- GitHub 配置弹窗 -->
 <div class="modal-overlay" id="ghConfigModal">
   <div class="modal" style="max-width:520px">
-    <h3>🔗 GitHub 数据库配置</h3>
+    <h3><svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 14l4-4"/><path d="M8 16l-2 2a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0m4 8a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/></svg><span>GitHub 数据库配置</span></h3>
     <p class="modal-note">编辑先存为本机草稿；只有手动发布并经 GitHub 授权，才会改动正式目录。此页面不会持久保存新版 Token。</p>
     <div id="ghLegacyNotice" class="legacy-notice" hidden>
       <p>可能存在旧版浏览器配置和旧 Token。新版不会自动读取或复用其中凭据；迁移会按你的确认仅保存非秘密仓库目标，并删除旧配置。建议先在 GitHub 撤销旧 Token。</p>
@@ -167,6 +167,6 @@
   </div>
 </div>
 
-<script src="./assets/navigation.js?v=579f979e2014"></script>
+<script src="./assets/navigation.js?v=905e0848f524"></script>
 </body>
 </html>

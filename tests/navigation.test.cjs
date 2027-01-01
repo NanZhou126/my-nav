@@ -112,3 +112,18 @@ test('退役项通过稳定ID、准确名称及真实站内路径识别，保留
  const sample=structuredClone(catalog);sample.tools.push({id:'id1773942779595945',name:'重命名',url:'tools/other.html'},{id:'fake',name:'写作润色',url:'tools/another.html'},{id:'fake2',name:'历史名',url:'https://yhtools.top/tools/'+encodeURIComponent('文档分析问答助手')+'.html?old=1'});
  assert.equal(JSON.stringify(context.navRemoveRetired(sample)),JSON.stringify(catalog));
 });
+
+test('原导航品牌无自造缩写，静态界面无Emoji图标，七项各有独立矢量几何',()=>{
+ assert.match(html,/<strong>工具导航<\/strong>/);assert.doesNotMatch(html,/YH 工具工作台|\p{Extended_Pictographic}|\uFE0F/u);
+ const u=mount();const keys=vm.runInContext('data.tools.map(t=>navIconKey(t.icon,t.id))',u.ctx);
+ assert.equal(new Set(keys).size,7);assert.equal(JSON.stringify(keys),JSON.stringify(['merge','cartesian','deploy','git','terminal','fill','arena']));
+ const counts=vm.runInContext('Object.values(navIcons).map(x=>x.paths.join("|"))',u.ctx);assert.equal(counts.length,new Set(counts).size);
+ assert.equal(vm.runInContext('navPickerKeys.length',u.ctx),40);
+});
+test('旧Emoji只作为迁移兼容字段，新选项为安全向量键，未知输入不成为可执行或可见的图标',()=>{
+ const u=mount();assert.equal(vm.runInContext('navIconKey("📊","id1773937546495532")',u.ctx),'merge');
+ assert.equal(vm.runInContext('navIconKey("nav:target","id1773937546495532")',u.ctx),'target');
+ assert.equal(vm.runInContext('navIconKey("🦋","unknown")',u.ctx),'toolbox');
+ assert.equal(vm.runInContext('navIconKey("<svg onload=alert(1)>","unknown")',u.ctx),'toolbox');
+ assert.deepEqual(u.data,catalog,'浏览时不能改动旧目录数据');
+});

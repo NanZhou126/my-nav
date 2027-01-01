@@ -1,4 +1,4 @@
-/* YH workspace / visual design v04. Design tokens and layout are original; no external assets. */
+/* Tool navigation; original purpose-specific vector icon set, no external assets. */
 :root {
   color-scheme:light; --bg:#f4f4ef; --sidebar-bg:#172d32; --card-bg:#fff;
   --text:#192e30; --text-muted:#52676a; --border:#d9e3df; --primary:#246b59; --primary-light:#e4f2e9;
@@ -239,3 +239,15 @@ button:disabled {opacity:.55;cursor:not-allowed;}
  .tool-tile:hover,.tool-tile:hover .card-icon,.tool-tile:hover .card-arrow,.tool-card:active,.tool-card.is-pressed,.admin-toggle-btn:active,.soft-button:active,.add-tool-btn:active{transform:none!important}
  .feature-tile:hover .feature-chip{transform:rotate(-9deg)!important}
 }
+
+/* Icon system: original 24px grid, dedicated geometry, coherent color. */
+.nav-icon{display:inline-block;width:20px;height:20px;flex:none;vertical-align:middle;overflow:visible}
+.brand-text strong{font-size:19px;letter-spacing:0;font-weight:750}
+.cat-icon{display:grid;place-items:center;flex:none;width:22px;height:22px;color:#c5e1d5}.cat-icon .nav-icon{width:20px;height:20px}.cat-row.is-current .cat-icon{color:#e5fff3}
+.cat-expand,.cat-action{display:grid;place-items:center}.cat-expand .nav-icon,.cat-action .nav-icon{width:16px;height:16px}
+.card-icon .nav-icon{width:29px;height:29px}.card-icon.icon-file{color:#246651;background:#e1f1e9}.card-icon.icon-web{color:#315e70;background:#e3edf0}.card-icon.icon-arena{color:#174e42;background:#caeedc}.card-icon.icon-custom{color:#315e55}
+.card-arrow{display:flex;justify-content:flex-end;align-items:center}.card-arrow .nav-icon{width:15px;height:15px}
+.feature-tile .card-icon{background:#b4edcf;color:#174e42}.feature-chip .nav-icon{width:66%;height:66%;color:#e4faeb}.feature-cta{display:inline-flex;align-items:center;gap:6px}.feature-cta .nav-icon{width:15px;height:15px}
+.empty-symbol .nav-icon{width:26px;height:26px}.admin-toggle-btn,.add-cat-btn,.add-tool-btn,.type-selector-btn,.modal h3{gap:7px;align-items:center}.admin-toggle-btn,.modal h3{display:flex}.admin-toggle-btn .nav-icon,.add-cat-btn .nav-icon,.add-tool-btn .nav-icon,.type-selector-btn .nav-icon,.modal h3 .nav-icon{width:18px;height:18px}.modal h3 .nav-icon{color:var(--primary);width:22px;height:22px}
+.emoji-opt{width:44px;height:44px;background:white;color:#315e55}.emoji-opt .nav-icon{width:26px;height:26px}.emoji-opt.selected{box-shadow:inset 0 0 0 1px var(--primary)}
+@media(max-width:768px){.brand-text strong{font-size:17px}}@media(max-width:520px){.card-icon .nav-icon{width:27px;height:27px}}@media(max-width:350px){.brand-text strong{font-size:15px}}
